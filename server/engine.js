@@ -1,0 +1,295 @@
+/**
+ * Court Piece rules engine. No networking and no timers: the caller owns both.
+ * Seats are 0..3, clockwise round the table; seats 0+2 are team 0 and seats 1+3 are team 1.
+ * Every mutation validates first and throws GameError without touching state when illegal.
+ */
+import { createDeck, shuffle, SUITS } from './cards.js';
+import { DEFAULT_SETTINGS } from './settings.js';
+
+export class GameError extends Error {}
+const fail = (m) => { throw new GameError(m); };
+export const teamOf = (seat) => seat % 2;
+const emptyTeamStats = () => ({ rounds: 0, tricks: 0, courts: 0, bavneys: 0, calls: 0, callsWon: 0 });
+
+/** Whose winning counts are pile-based ("sir" collected only by two wins in a row)? */
+export const usesPiles = (s) => s.mode === 'double' || (s.mode === 'hidden' && s.hiddenPiles === 'double');
+
+export function createMatch(settings = {}, { dealer = 0 } = {}) {
+  return {
+    settings: { ...DEFAULT_SETTINGS, ...settings },
+    dealer,
+    round: 0,
+    phase: 'idle',
+    score: [0, 0],
+    streak: [0, 0],
+    stats: [emptyTeamStats(), emptyTeamStats()],
+    history: [],
+    over: false,
+    winner: null,
+  };
+}
+
+export const nextSeat = (m, seat) => (seat + (m.settings.direction === 'clockwise' ? 1 : 3)) % 4;
+
+function dealFive(m, deck) {
+  m.deck = deck;
+  m.caller = nextSeat(m, m.dealer);
+  m.turn = m.caller;
+  m.hands = [[], [], [], []];
+  give(m, 5);
+  Object.assign(m, {
+    phase: 'trump', trump: null, revealed: false, indicator: null, mustTrump: null,
+    table: [], trickNo: 1, taken: [0, 0], wonBy: [0, 0, 0, 0], pile: 0,
+    prevWin: null, sweptSeven: null, lastTrick: null, trickResult: null, result: null,
+  });
+}
+
+function give(m, count) {
+  let seat = m.caller;
+  for (let i = 0; i < 4; i++) {
+    m.hands[seat].push(...m.deck.splice(0, count));
+    seat = nextSeat(m, seat);
+  }
+}
+
+export function startRound(m, deck = shuffle(createDeck())) {
+  if (!['idle', 'done'].includes(m.phase) || m.over) fail('A round cannot start now');
+  m.round++;
+  dealFive(m, deck.slice());
+}
+
+export const canRedeal = (m, seat) =>
+  m.phase === 'trump' && m.settings.redeal && seat === m.caller && m.hands[seat].every((c) => c.n < 11);
+
+export function redeal(m, seat, deck = shuffle(createDeck())) {
+  if (!canRedeal(m, seat)) fail('A redeal is only allowed when your first five cards are all below a Jack');
+  dealFive(m, deck.slice());
+}
+
+/** choice is a suit in open modes; in Hidden Trump it is the id of the card placed face down. */
+export function chooseTrump(m, seat, choice) {
+  if (m.phase !== 'trump') fail('Trump is not being chosen now');
+  if (seat !== m.caller) fail('Only the trump caller may choose trump');
+  if (m.settings.mode === 'hidden') {
+    const i = m.hands[seat].findIndex((c) => c.id === choice);
+    if (i < 0) fail('Choose one of your own cards');
+    [m.indicator] = m.hands[seat].splice(i, 1);
+    m.trump = m.indicator.s;
+  } else {
+    if (!SUITS.includes(choice)) fail('Choose a valid suit');
+    m.trump = choice;
+    m.revealed = true;
+  }
+  give(m, 4);
+  give(m, 4);
+  m.phase = 'play';
+  m.turn = m.caller;
+}
+
+const leadSuit = (m) => m.table[0]?.card.s ?? null;
+const canFollow = (m, seat) => m.hands[seat].some((c) => c.s === leadSuit(m));
+
+export function canReveal(m, seat) {
+  if (m.phase !== 'play' || m.revealed || m.turn !== seat) return false;
+  if (!m.table.length) return seat === m.caller;
+  return !canFollow(m, seat);
+}
+
+function doReveal(m, seat) {
+  m.revealed = true;
+  m.hands[m.caller].push(m.indicator);
+  m.indicator = null;
+  m.mustTrump = seat;
+}
+
+export function revealTrump(m, seat) {
+  if (!canReveal(m, seat)) fail('You cannot ask for the trump now');
+  doReveal(m, seat);
+}
+
+export function legalCards(m, seat) {
+  if (m.phase !== 'play' || m.turn !== seat) return [];
+  const hand = m.hands[seat];
+  const lead = leadSuit(m);
+  const follow = lead ? hand.filter((c) => c.s === lead) : [];
+  if (follow.length) return follow;
+  if (m.mustTrump === seat) {
+    const trumps = hand.filter((c) => c.s === m.trump);
+    if (trumps.length) return trumps;
+  }
+  return hand;
+}
+
+/**
+ * Plays carry `live`: whether trump was face up when the card was played. In Hidden Trump a card of
+ * the trump suit played before the reveal has no trump power (unless that suit was led).
+ */
+export function trickWinner(table, trump) {
+  const lead = table[0].card.s;
+  const rank = ({ card, live, down }) => {
+    if (down) return 0;
+    if (card.s === trump && live && lead !== trump) return 100 + card.n;
+    return card.s === lead ? card.n : 0;
+  };
+  return table.reduce((best, p) => (rank(p) > rank(best) ? p : best));
+}
+
+export function playCard(m, seat, cardId) {
+  if (m.phase !== 'play') fail('Cards cannot be played now');
+  if (seat !== m.turn) fail('It is not your turn');
+  const card = m.hands[seat].find((c) => c.id === cardId);
+  if (!card) fail('You do not hold that card');
+  if (!legalCards(m, seat).includes(card)) {
+    fail(leadSuit(m) && canFollow(m, seat) ? 'You must follow suit' : 'You must play a trump');
+  }
+  // Hidden Rung: the caller discards face down so the hidden suit is not given away.
+  const down = m.settings.mode === 'hidden' && usesPiles(m.settings) && !m.revealed
+    && seat === m.caller && m.table.length > 0 && card.s !== leadSuit(m);
+
+  m.hands[seat] = m.hands[seat].filter((c) => c !== card);
+  m.table.push({ seat, card, live: m.revealed, down });
+  m.mustTrump = null;
+  if (m.table.length < 4) {
+    m.turn = nextSeat(m, seat);
+    forceIndicator(m);
+  } else finishTrick(m);
+}
+
+/** On trick 13 the caller has only the face-down card left, so it is revealed and played. */
+function forceIndicator(m) {
+  if (!m.revealed && m.indicator && m.turn === m.caller && !m.hands[m.caller].length) doReveal(m, m.caller);
+}
+
+function mayCollect(m, win) {
+  const s = m.settings;
+  const n = m.trickNo;
+  if (n === 13) return true;
+  if (!m.prevWin || m.prevWin.seat !== win.seat) return false;
+  if (s.mode === 'hidden') return n >= 3 && n <= 11 && m.prevWin.live;
+  if (s.noFirstTwo && n === 2) return false;
+  if (s.noLate && n === 12) return false;
+  if (s.noAces && m.prevWin.card.n === 14 && win.card.n === 14) return false;
+  return true;
+}
+
+function finishTrick(m) {
+  const win = trickWinner(m.table, m.trump);
+  const team = teamOf(win.seat);
+  m.wonBy[win.seat]++;
+  let collected = 1;
+  if (usesPiles(m.settings)) {
+    m.pile++;
+    collected = 0;
+    if (mayCollect(m, win)) {
+      collected = m.pile;
+      m.pile = 0;
+    }
+    m.prevWin = collected ? null : win;
+  }
+  m.taken[team] += collected;
+  if (!usesPiles(m.settings) && m.trickNo === 7 && m.taken[team] === 7) m.sweptSeven = team;
+  m.trickResult = { winner: win.seat, collected };
+  m.lastTrick = { no: m.trickNo, plays: m.table, winner: win.seat, collected };
+  m.turn = null;
+  m.phase = 'trick';
+}
+
+function roundDecided(m) {
+  if (m.trickNo === 13) return true;
+  const [a, b] = m.taken;
+  if (a < 7 && b < 7) return false;
+  // A side on 7+ with the other on nil can still go for all thirteen.
+  const sweepAlive = Math.min(a, b) === 0;
+  if (usesPiles(m.settings)) return !sweepAlive;
+  return !(m.settings.bavney && sweepAlive);
+}
+
+/** Clears a completed trick once clients have had time to see it. */
+export function resolveTrick(m) {
+  if (m.phase !== 'trick') fail('There is no trick to clear');
+  const { winner } = m.trickResult;
+  const done = roundDecided(m);
+  m.table = [];
+  m.trickResult = null;
+  if (done) return finishRound(m);
+  m.trickNo++;
+  m.turn = winner;
+  m.phase = 'play';
+  forceIndicator(m);
+}
+
+function finishRound(m) {
+  const s = m.settings;
+  const team = m.taken[0] > m.taken[1] ? 0 : 1;
+  const other = 1 - team;
+  const callerTeam = teamOf(m.caller);
+  const callersWon = team === callerTeam;
+  const bavney = !usesPiles(s) && m.taken[team] === 13;
+  // Single Sir: a court is the first seven tricks. Pile games: all thirteen tricks.
+  // The opponents may take later tricks in a bavney attempt; the court was already earned.
+  const dealCourt = usesPiles(s) ? m.taken[team] === 13 : m.sweptSeven === team;
+  const goon = dealCourt && !callersWon;
+
+  m.streak[team]++;
+  m.streak[other] = 0;
+  const streakCourt = s.scoring === 'courts' && s.streakCourt && !dealCourt && m.streak[team] >= 7;
+  let points;
+  if (s.scoring === 'points') points = callersWon ? (dealCourt ? 3 : 1) : (dealCourt ? 4 : 2);
+  else if (bavney) points = 52;
+  else if (goon && usesPiles(s)) points = s.goonCourts;
+  else points = dealCourt || streakCourt ? 1 : 0;
+  const streakAtEnd = m.streak[team];
+  if (dealCourt || streakCourt) m.streak = [0, 0];
+  m.score[team] += points;
+
+  const oldDealer = m.dealer;
+  if (!callersWon) m.dealer = nextSeat(m, m.dealer);
+  else if (dealCourt || streakCourt) m.dealer = (m.dealer + 2) % 4;
+
+  for (const t of [0, 1]) m.stats[t].tricks += m.taken[t];
+  m.stats[team].rounds++;
+  m.stats[team].courts += dealCourt || streakCourt ? (s.scoring === 'courts' ? points : 1) : 0;
+  m.stats[team].bavneys += bavney ? 1 : 0;
+  m.stats[callerTeam].calls++;
+  if (callersWon) m.stats[callerTeam].callsWon++;
+
+  m.result = {
+    round: m.round, team, tricks: m.taken.slice(), wonBy: m.wonBy.slice(), trump: m.trump,
+    caller: m.caller, callersWon, dealer: oldDealer, nextDealer: m.dealer,
+    court: dealCourt, streakCourt, goon, bavney, points, streak: streakAtEnd, score: m.score.slice(),
+  };
+  m.history.push(m.result);
+  if (m.history.length > 100) m.history.shift();
+  m.revealed = true;
+  m.indicator = null;
+  m.turn = null;
+  m.phase = 'done';
+  if (s.target > 0 && m.score[team] >= s.target) {
+    m.over = true;
+    m.winner = team;
+  }
+}
+
+/** What one seat (or a spectator, seat = null) is allowed to know. */
+export function viewFor(m, seat) {
+  if (m.phase === 'idle') return null;
+  const mine = seat !== null && seat !== undefined;
+  const knowsTrump = m.revealed || (mine && seat === m.caller);
+  const mask = (p) => (p.down && !m.revealed && p.seat !== seat
+    ? { seat: p.seat, card: null, down: true, live: false }
+    : { seat: p.seat, card: p.card, down: !!p.down, live: p.live });
+  return {
+    round: m.round, phase: m.phase, dealer: m.dealer, caller: m.caller, turn: m.turn,
+    trump: knowsTrump ? m.trump : null, revealed: m.revealed,
+    hiddenCard: !!m.indicator, indicator: mine && seat === m.caller ? m.indicator : null,
+    hand: mine ? m.hands[seat] : [],
+    legal: mine ? legalCards(m, seat).map((c) => c.id) : [],
+    canReveal: mine && canReveal(m, seat), canRedeal: mine && canRedeal(m, seat),
+    counts: m.hands.map((h, i) => h.length + (m.indicator && i === m.caller ? 1 : 0)),
+    table: m.table.map(mask), trickNo: m.trickNo, trickResult: m.trickResult,
+    lastTrick: m.lastTrick && { ...m.lastTrick, plays: m.lastTrick.plays.map(mask) },
+    taken: m.taken, wonBy: m.wonBy, pile: m.pile, usesPiles: usesPiles(m.settings),
+    score: m.score, streak: m.streak, stats: m.stats, history: m.history, result: m.result,
+    over: m.over, winner: m.winner,
+  };
+}

@@ -1,0 +1,366 @@
+/**
+ * One private table: people, seats, settings and the current match.
+ * Node runs each action to completion before the next, so simultaneous client events are
+ * serialised here and every one is validated against the state left by the one before it.
+ */
+import crypto from 'node:crypto';
+import * as engine from './engine.js';
+import { GameError } from './engine.js';
+import { botAction } from './bots.js';
+import { DEFAULT_SETTINGS, mergeSettings } from './settings.js';
+
+const BOT_NAMES = ['Ustad Bot', 'Begum Bot', 'Nawab Bot', 'Rani Bot', 'Munshi Bot', 'Sahib Bot', 'Chacha Bot'];
+const deny = (m) => { throw new GameError(m); };
+
+export class Room {
+  /** emit(socketId, event, payload) is supplied by the transport. */
+  constructor(code, { emit, config, now = Date.now }) {
+    Object.assign(this, { code, emit, config, now });
+    this.people = new Map(); // id -> { id, name, socketId, bot, ready, offlineAt }
+    this.seats = [null, null, null, null];
+    this.hostId = null;
+    this.settings = { ...DEFAULT_SETTINGS };
+    this.match = null;
+    this.votes = new Set();
+    this.kicked = new Set();
+    this.chat = [];
+    this.timer = null;
+    this.hostTimer = null;
+    this.turnKey = null;
+    this.deadline = null;
+    this.touch();
+  }
+
+  touch() { this.lastActive = this.now(); }
+  destroy() { clearTimeout(this.timer); clearTimeout(this.hostTimer); }
+
+  get inGame() { return !!this.match; }
+  get roundActive() { return this.inGame && this.match.phase !== 'done'; }
+  seatOf(id) { const i = this.seats.indexOf(id); return i < 0 ? null : i; }
+  online(id) { const p = this.people.get(id); return !!p && (p.bot || !!p.socketId); }
+
+  // ---- people -------------------------------------------------------------------------------
+
+  join(id, name, socketId, spectate = false) {
+    if (this.kicked.has(id)) deny('The host removed you from this room');
+    let person = this.people.get(id);
+    const returning = !!person;
+    let replaced = null;
+    if (person) {
+      if (person.socketId && person.socketId !== socketId) replaced = person.socketId;
+    } else {
+      const free = this.seats.indexOf(null);
+      const asSpectator = spectate || this.inGame || free < 0;
+      if (asSpectator && !this.settings.spectators) deny(this.inGame ? 'This game has already started' : 'This room is full');
+      if (asSpectator && this.spectatorCount() >= 20) deny('This room has too many spectators');
+      person = { id, name: this.uniqueName(name), bot: false, ready: false };
+      this.people.set(id, person);
+      if (!asSpectator) this.seats[free] = id;
+    }
+    person.socketId = socketId;
+    person.offlineAt = null;
+    this.hostId ??= id;
+    if (!this.online(this.hostId)) this.passHost();
+    this.touch();
+    this.notice(returning ? `${person.name} is back` : `${person.name} joined${this.seatOf(id) === null ? ' as a spectator' : ''}`);
+    return replaced;
+  }
+
+  spectatorCount() { return [...this.people.keys()].filter((id) => this.seatOf(id) === null).length; }
+
+  uniqueName(name) {
+    const taken = new Set([...this.people.values()].map((p) => p.name.toLowerCase()));
+    let out = name;
+    for (let i = 2; taken.has(out.toLowerCase()); i++) out = `${name} ${i}`;
+    return out;
+  }
+
+  disconnect(id, socketId) {
+    const p = this.people.get(id);
+    if (!p || p.socketId !== socketId) return;
+    p.socketId = null;
+    p.offlineAt = this.now();
+    if (!this.inGame) p.ready = false;
+    this.notice(`${p.name} lost connection`, 'warn');
+    if (id === this.hostId) {
+      clearTimeout(this.hostTimer);
+      this.hostTimer = setTimeout(() => {
+        if (!this.online(this.hostId) && this.passHost()) this.sync();
+      }, this.config.disconnectGraceMs);
+      this.hostTimer.unref?.();
+    }
+    this.countVotes();
+    this.sync();
+  }
+
+  leave(id) {
+    const p = this.people.get(id);
+    if (!p) return;
+    const seat = this.seatOf(id);
+    this.people.delete(id);
+    this.votes.delete(id);
+    if (seat !== null) this.seats[seat] = this.inGame ? this.makeBot().id : null;
+    this.notice(`${p.name} left${seat !== null && this.inGame ? '; a bot took the seat' : ''}`, 'warn');
+    if (id === this.hostId) { this.hostId = null; this.passHost(); }
+    this.touch();
+    this.countVotes();
+    this.sync();
+  }
+
+  passHost() {
+    const humans = [...this.people.values()].filter((p) => !p.bot && p.socketId && p.id !== this.hostId);
+    const next = humans.find((p) => this.seatOf(p.id) !== null) ?? humans[0];
+    if (!next) return false;
+    this.hostId = next.id;
+    this.notice(`${next.name} is now the host`);
+    return true;
+  }
+
+  makeBot() {
+    const id = `bot-${crypto.randomBytes(6).toString('hex')}`;
+    const used = new Set([...this.people.values()].map((p) => p.name));
+    const bot = { id, name: BOT_NAMES.find((n) => !used.has(n)) ?? this.uniqueName('Bot'), bot: true, ready: true, socketId: null };
+    this.people.set(id, bot);
+    return bot;
+  }
+
+  // ---- lobby --------------------------------------------------------------------------------
+
+  requireHost(id) { if (id !== this.hostId) deny('Only the host can do that'); }
+  requireLobby() { if (this.inGame) deny('That can only be changed in the lobby'); }
+
+  unreadyAll() { for (const p of this.people.values()) if (!p.bot) p.ready = false; }
+
+  sit(id, seat) {
+    if (this.roundActive) deny('Seats are locked while a round is being played');
+    const occupant = this.people.get(this.seats[seat]);
+    const from = this.seatOf(id);
+    if (occupant && !(this.inGame && occupant.bot && from === null)) deny('That seat is taken');
+    if (this.inGame && from !== null) deny('Teams are locked until you return to the lobby');
+    if (occupant) this.people.delete(occupant.id);
+    if (from !== null) this.seats[from] = null;
+    this.seats[seat] = id;
+    this.people.get(id).ready = false;
+    this.sync();
+  }
+
+  stand(id) {
+    this.requireLobby();
+    const seat = this.seatOf(id);
+    if (seat === null) return;
+    if (!this.settings.spectators) deny('Spectators are turned off in this room');
+    this.seats[seat] = null;
+    this.people.get(id).ready = false;
+    this.sync();
+  }
+
+  swap(id, a, b) {
+    this.requireHost(id);
+    this.requireLobby();
+    [this.seats[a], this.seats[b]] = [this.seats[b], this.seats[a]];
+    this.unreadyAll();
+    this.sync();
+  }
+
+  addBot(id, seat) {
+    this.requireHost(id);
+    this.requireLobby();
+    if (this.seats[seat]) deny('That seat is taken');
+    this.seats[seat] = this.makeBot().id;
+    this.sync();
+  }
+
+  /** Returns the removed person's socket id so the transport can detach it. */
+  kick(id, target) {
+    this.requireHost(id);
+    this.requireLobby();
+    const p = this.people.get(target);
+    if (!p || target === id) deny('That player cannot be removed');
+    const seat = this.seatOf(target);
+    if (seat !== null) this.seats[seat] = null;
+    this.people.delete(target);
+    if (!p.bot) this.kicked.add(target);
+    this.notice(`${p.name} was removed by the host`, 'warn');
+    this.sync();
+    return p.socketId;
+  }
+
+  setReady(id, ready) {
+    this.requireLobby();
+    if (this.seatOf(id) === null) deny('Take a seat first');
+    this.people.get(id).ready = ready;
+    this.sync();
+  }
+
+  updateSettings(id, patch) {
+    this.requireHost(id);
+    this.requireLobby();
+    const next = mergeSettings(this.settings, patch);
+    if (!next) deny('That setting is not valid');
+    this.settings = next;
+    this.unreadyAll();
+    this.sync();
+  }
+
+  start(id) {
+    this.requireHost(id);
+    this.requireLobby();
+    if (this.seats.some((s) => !s)) deny('Four players are needed to start');
+    if (!this.seats.every((s) => this.online(s))) deny('Every player must be connected');
+    if (!this.seats.every((s) => this.people.get(s).ready)) deny('Every player must be ready');
+    this.newMatch();
+    this.sync();
+  }
+
+  newMatch() {
+    this.match = engine.createMatch(this.settings, { dealer: crypto.randomInt(4) });
+    engine.startRound(this.match);
+    this.votes.clear();
+  }
+
+  backToLobby(id) {
+    this.requireHost(id);
+    if (!this.inGame) deny('You are already in the lobby');
+    if (this.roundActive) deny('Finish this round first');
+    this.match = null;
+    this.votes.clear();
+    this.unreadyAll();
+    for (const p of this.people.values()) if (p.bot && this.seatOf(p.id) === null) this.people.delete(p.id);
+    this.sync();
+  }
+
+  // ---- play ---------------------------------------------------------------------------------
+
+  requirePlayer(id) {
+    if (!this.inGame) deny('The game has not started');
+    const seat = this.seatOf(id);
+    if (seat === null) deny('Spectators cannot play');
+    return seat;
+  }
+
+  act(id, action) {
+    this.applyAction(this.requirePlayer(id), action);
+    this.touch();
+    this.sync();
+  }
+
+  applyAction(seat, action) {
+    const m = this.match;
+    if (action.type === 'trump') engine.chooseTrump(m, seat, action.choice);
+    else if (action.type === 'play') engine.playCard(m, seat, action.cardId);
+    else if (action.type === 'reveal') {
+      engine.revealTrump(m, seat);
+      this.notice(`Trump revealed by ${this.people.get(this.seats[seat]).name}`);
+    } else if (action.type === 'redeal') {
+      engine.redeal(m, seat);
+      this.turnKey = null;
+      this.notice(`${this.people.get(this.seats[seat]).name} asked for a redeal`);
+    } else deny('Unknown action');
+  }
+
+  vote(id) {
+    this.requirePlayer(id);
+    if (this.match.phase !== 'done') deny('The round is still being played');
+    this.votes.add(id);
+    this.touch();
+    this.countVotes();
+    this.sync();
+  }
+
+  voters() { return this.seats.filter((s) => s && !this.people.get(s).bot && this.online(s)); }
+
+  /** Next round (or a rematch once the target is reached) when every connected person agrees. */
+  countVotes() {
+    if (this.match?.phase !== 'done') return;
+    const voters = this.voters();
+    if (!voters.length || !voters.every((v) => this.votes.has(v))) return;
+    if (this.match.over) this.newMatch();
+    else {
+      engine.startRound(this.match);
+      this.votes.clear();
+    }
+  }
+
+  // ---- chat ---------------------------------------------------------------------------------
+
+  say(id, text) {
+    const p = this.people.get(id);
+    this.pushChat({ from: id, name: p.name, text });
+    this.touch();
+  }
+
+  notice(text, kind = 'info') { this.pushChat({ system: true, kind, text }); }
+
+  pushChat(msg) {
+    const full = { id: crypto.randomUUID(), at: this.now(), ...msg };
+    this.chat.push(full);
+    if (this.chat.length > 80) this.chat.shift();
+    this.broadcast('chat', full);
+  }
+
+  react(id, emoji) { this.broadcast('reaction', { from: id, seat: this.seatOf(id), emoji }); }
+
+  broadcast(event, payload) {
+    for (const p of this.people.values()) if (p.socketId) this.emit(p.socketId, event, payload);
+  }
+
+  // ---- clock and state ----------------------------------------------------------------------
+
+  schedule() {
+    clearTimeout(this.timer);
+    this.timer = null;
+    const m = this.match;
+    if (!m || m.phase === 'done') { this.turnKey = null; this.deadline = null; return; }
+    const now = this.now();
+    const key = [m.round, m.phase, m.trickNo, m.table.length, m.turn, m.hands[m.turn ?? 0].length].join(':');
+    if (key !== this.turnKey) {
+      this.turnKey = key;
+      this.turnStart = now;
+      this.deadline = m.phase !== 'trick' && this.settings.turnTimer ? now + this.settings.turnTimer * 1000 : null;
+    }
+    let due;
+    if (m.phase === 'trick') due = this.turnStart + this.config.trickPauseMs;
+    else {
+      const p = this.people.get(this.seats[m.turn]);
+      if (p.bot) due = now + this.config.botDelayMs;
+      else {
+        due = this.deadline ?? Infinity;
+        if (!p.socketId && this.settings.botTakeover) {
+          due = Math.min(due, Math.max(p.offlineAt + this.config.disconnectGraceMs, now + this.config.botDelayMs));
+        }
+      }
+    }
+    if (due === Infinity) return;
+    this.timer = setTimeout(() => this.tick(), Math.max(0, due - now));
+    this.timer.unref?.();
+  }
+
+  tick() {
+    const m = this.match;
+    if (!m || m.phase === 'done') return;
+    if (m.phase === 'trick') engine.resolveTrick(m);
+    else this.applyAction(m.turn, botAction(engine.viewFor(m, m.turn), m.turn, this.settings));
+    this.sync();
+  }
+
+  stateFor(id) {
+    const person = (pid) => {
+      const p = this.people.get(pid);
+      return p && { id: p.id, name: p.name, bot: p.bot, ready: p.ready, online: this.online(pid), host: pid === this.hostId };
+    };
+    const seat = this.seatOf(id);
+    return {
+      code: this.code, you: id, seat, hostId: this.hostId, settings: this.settings,
+      seats: this.seats.map((s) => person(s) ?? null),
+      spectators: [...this.people.keys()].filter((p) => this.seatOf(p) === null).map(person),
+      game: this.match && engine.viewFor(this.match, seat),
+      votes: this.seats.map((s) => !!s && (this.votes.has(s) || this.people.get(s).bot)),
+      timeLeft: this.deadline === null ? null : Math.max(0, this.deadline - this.now()),
+    };
+  }
+
+  sync() {
+    this.schedule();
+    for (const p of this.people.values()) if (p.socketId) this.emit(p.socketId, 'state', this.stateFor(p.id));
+  }
+}

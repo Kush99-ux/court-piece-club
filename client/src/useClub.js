@@ -1,0 +1,117 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { io } from 'socket.io-client';
+import { storage } from './store.js';
+import { playSound } from './sound.js';
+
+const tokenNow = () => storage.get('cpc-token', 'sessionStorage') || storage.get('cpc-token');
+const socket = io({ auth: (cb) => cb({ token: tokenNow() }), reconnectionDelayMax: 4000 });
+const roomInUrl = () => new URLSearchParams(location.search).get('room')?.toUpperCase() || '';
+
+function setUrl(code) {
+  const url = new URL(location.href);
+  if (code) url.searchParams.set('room', code); else url.searchParams.delete('room');
+  history.replaceState(null, '', url);
+}
+
+export function useClub() {
+  const [status, setStatus] = useState('connecting');
+  const [state, setState] = useState(null);
+  const [chat, setChat] = useState([]);
+  const [reactions, setReactions] = useState([]);
+  const [toasts, setToasts] = useState([]);
+  const [replaced, setReplaced] = useState(false);
+  const [restoring, setRestoring] = useState(() => !!roomInUrl() && storage.get('cpc-room') === roomInUrl());
+  const inRoom = useRef(null);
+  const isReplaced = useRef(false);
+
+  const toast = useCallback((text, kind = 'info') => {
+    const id = Math.random();
+    setToasts((t) => [...t.filter((x) => x.text !== text).slice(-2), { id, text, kind }]);
+    setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), 4000);
+  }, []);
+
+  /** Every request resolves to the server's reply; refusals become a toast. */
+  const send = useCallback((event, payload = {}) => new Promise((resolve) => {
+    if (!socket.connected) {
+      toast('You are offline. Reconnecting…', 'error');
+      resolve({ ok: false });
+      return;
+    }
+    socket.timeout(8000).emit(event, payload, (err, reply) => {
+      const result = err ? { ok: false, error: 'The server did not answer. Please try again.' } : reply;
+      if (!result.ok) toast(result.error, 'error');
+      resolve(result);
+    });
+  }), [toast]);
+
+  const exit = useCallback((message) => {
+    inRoom.current = null;
+    storage.remove('cpc-room');
+    setUrl('');
+    setState(null);
+    setChat([]);
+    setRestoring(false);
+    if (message) toast(message, 'error');
+  }, [toast]);
+
+  const entered = useCallback((result) => {
+    if (!result.ok) return result;
+    inRoom.current = result.code;
+    storage.set('cpc-room', result.code);
+    setUrl(result.code);
+    return result;
+  }, []);
+
+  const create = useCallback(async (name) => { storage.set('cpc-name', name); return entered(await send('room:create', { name })); }, [send, entered]);
+  const join = useCallback(async (code, name, spectate = false) => {
+    storage.set('cpc-name', name);
+    return entered(await send('room:join', { code, name, spectate }));
+  }, [send, entered]);
+  const leave = useCallback(async () => { await send('room:leave'); exit(); }, [send, exit]);
+
+  useEffect(() => {
+    const on = {
+      session: ({ token }) => {
+        storage.set('cpc-token', token, storage.get('cpc-token', 'sessionStorage') ? 'sessionStorage' : 'localStorage');
+        setStatus('online');
+        const code = inRoom.current || (storage.get('cpc-room') === roomInUrl() ? roomInUrl() : '');
+        if (!code || isReplaced.current) return setRestoring(false);
+        socket.emit('room:join', { code, name: storage.get('cpc-name') || 'Player' }, (reply) => {
+          if (reply.ok) entered(reply); else exit(reply.error);
+          setRestoring(false);
+        });
+      },
+      disconnect: () => setStatus('reconnecting'),
+      connect_error: () => setStatus('reconnecting'),
+      state: (s) => { if (!isReplaced.current) setState({ ...s, receivedAt: Date.now() }); },
+      'chat:history': setChat,
+      chat: (m) => {
+        setChat((c) => [...c.slice(-79), m]);
+        if (m.system) toast(m.text, m.kind); else playSound('chat');
+      },
+      reaction: (r) => {
+        const item = { ...r, key: Math.random() };
+        setReactions((x) => [...x.slice(-7), item]);
+        setTimeout(() => setReactions((x) => x.filter((y) => y !== item)), 2600);
+      },
+      kicked: () => exit('The host removed you from the room'),
+      closed: ({ reason }) => exit(reason),
+      replaced: () => { isReplaced.current = true; setReplaced(true); },
+    };
+    Object.entries(on).forEach(([e, f]) => socket.on(e, f));
+    return () => Object.entries(on).forEach(([e, f]) => socket.off(e, f));
+  }, [entered, exit, toast]);
+
+  return {
+    status, state, chat, reactions, toasts, replaced, restoring, toast, send, create, join, leave,
+    invitedTo: roomInUrl(),
+    useHere: () => location.reload(),
+    /** Gives this tab its own identity, so one browser can hold two players. */
+    playAsNew: () => {
+      const bytes = crypto.getRandomValues(new Uint8Array(32));
+      storage.set('cpc-token', Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join(''), 'sessionStorage');
+      storage.remove('cpc-room');
+      location.reload();
+    },
+  };
+}

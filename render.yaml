@@ -1,0 +1,15 @@
+services:
+  - type: web
+    name: court-piece-club
+    runtime: node
+    plan: free
+    buildCommand: npm ci --include=dev && npm run build
+    startCommand: npm start
+    healthCheckPath: /healthz
+    # Rooms live in memory, so this must stay a single instance.
+    numInstances: 1
+    envVars:
+      - key: NODE_VERSION
+        value: "24"
+      - key: TRUST_PROXY
+        value: "true"

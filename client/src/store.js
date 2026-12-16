@@ -1,0 +1,28 @@
+import { useSyncExternalStore } from 'react';
+
+/** Browser storage can be blocked entirely, so every access is guarded. */
+export const storage = {
+  get(key, area = 'localStorage') { try { return window[area].getItem(key); } catch { return null; } },
+  set(key, value, area = 'localStorage') { try { window[area].setItem(key, value); } catch { /* private mode */ } },
+  remove(key, area = 'localStorage') { try { window[area].removeItem(key); } catch { /* private mode */ } },
+};
+
+const touch = window.matchMedia?.('(pointer: coarse)').matches;
+const load = () => {
+  const defaults = { theme: 'dark', sound: true, confirm: !!touch };
+  try { return { ...defaults, ...JSON.parse(storage.get('cpc-prefs') || '{}') }; } catch { return defaults; }
+};
+
+let prefs = load();
+const listeners = new Set();
+const apply = () => { document.documentElement.dataset.theme = prefs.theme; };
+apply();
+
+export const getPrefs = () => prefs;
+export function setPref(key, value) {
+  prefs = { ...prefs, [key]: value };
+  storage.set('cpc-prefs', JSON.stringify(prefs));
+  apply();
+  listeners.forEach((l) => l());
+}
+export const usePrefs = () => useSyncExternalStore((l) => { listeners.add(l); return () => listeners.delete(l); }, getPrefs);
