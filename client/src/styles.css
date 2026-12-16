@@ -134,6 +134,25 @@ summary { cursor: pointer; padding: 12px 0; font-weight: 600; display: flex; gap
 .stats td, .stats thead th + th { text-align: right; }
 .scroll { overflow-y: auto; flex: 1; padding-right: 12px; } .scroll h3 { font-size: 20px; margin: 26px 0 6px; }
 
+/* ---- voice and video ---- */
+.face-tile { position: relative; display: block; border-radius: 50%; flex: none; }
+.face-tile.live { border-radius: 14px; }
+.face-tile.speaking { box-shadow: 0 0 0 3px #7fe0a8; }
+.video-btn { --size: 92px; width: var(--size); height: var(--size); min-height: 0; padding: 0; border: 0; border-radius: 14px; overflow: hidden; background: #0a0d0b; }
+video { display: block; width: 100%; height: 100%; object-fit: cover; } video.mirror { transform: scaleX(-1); }
+.big-video { aspect-ratio: 1; border-radius: 14px; overflow: hidden; background: #0a0d0b; }
+.mic-tag { position: absolute; left: -5px; bottom: -4px; width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; background: #17614a; color: #fff; }
+.mic-tag.off { background: #4b524e; } .mic-tag.bad { background: #b3271b; } .mic-tag .icon { width: 13px; height: 13px; stroke-width: 2.4; }
+.ring:has(.live) { border-radius: 18px; }
+.felt:has(.player.bottom .live) .status { bottom: 128px; }
+.slot .video-btn { --size: 56px; }
+.call-bar { display: flex; gap: 8px; }
+.call-bar .icon-btn { background: #f1f0ea; color: #17201b; border-radius: 50%; border-color: #0003; }
+.call-bar .icon-btn[data-off='true'] { background: #39413c; color: #f1f0ea; }
+.call-bar .icon-btn[data-hangup] { background: #b3271b; color: #fff; }
+.felt .call-bar { position: absolute; z-index: 4; right: 46px; top: 34px; }
+.felt .join-call { background: #062920e0; border-color: var(--felt-line); color: #f1f0ea; }
+
 /* ---- cards ---- */
 .card { position: relative; width: var(--card-w, 70px); aspect-ratio: 5 / 7; padding: 0; min-height: 0; border: 0; border-radius: calc(var(--card-w, 70px) * .08); background: #fffdf8; box-shadow: 0 0 0 .5px #0006, 0 2px 5px #0005; overflow: hidden; display: block; flex: none; }
 .face { display: block; width: 100%; height: 100%; }
@@ -259,6 +278,10 @@ summary { cursor: pointer; padding: 12px 0; font-weight: 600; display: flex; gap
   .player.left { left: 6px; } .player.right { right: 6px; } .player.left, .player.right { top: 48%; }
   .left .plate, .right .plate { max-width: 88px; padding: 4px 7px; } .avatar { width: 40px; height: 40px; }
   .center { top: 48%; } .status { bottom: 74px; }
+  .felt .call-bar { right: 10px; top: auto; bottom: 12px; flex-direction: column; gap: 6px; } .felt .call-bar .icon-btn { width: 40px; min-height: 40px; }
+  .felt .join-call { width: 48px; min-height: 48px; padding: 0; border-radius: 50%; } .felt .join-call span { display: none; }
+  .felt:has(.player.bottom .live) .status { bottom: 86px; }
+  .felt .video-btn { --size: 68px; } .player.bottom .video-btn { --size: 52px; }
   .pile { left: auto; right: -158px; top: -150px; }
 }
 @media (max-height: 520px) {
@@ -266,6 +289,8 @@ summary { cursor: pointer; padding: 12px 0; font-weight: 600; display: flex; gap
   .hand-action { justify-content: flex-end; padding-right: 12px; }
   .hand { height: calc(var(--w) * 1.05); overflow: clip; overflow-clip-margin: 30px; } .in-hand { top: 8px; }
   .scorebar { padding-block: 0; grid-template-columns: 1fr auto 1fr; } .scores { grid-row: auto; grid-column: auto; } .scores b { font-size: 22px; } .scores small { display: none; }
+  .felt:has(.player.bottom .live) .status { bottom: 6px; }
+  .felt .call-bar { right: 30px; top: 6px; bottom: auto; flex-direction: row; } .felt .video-btn { --size: 52px; }
   .player.top { top: 2px; } .player.bottom { bottom: 2px; left: 24%; } .status { bottom: 6px; left: 62%; } .avatar { width: 32px; height: 32px; } .trump { top: 8px; left: 30px; flex-direction: row; } .center { top: 50%; }
 }
 @media (prefers-reduced-motion: reduce) { *, *::before { animation-duration: .01ms !important; animation-delay: 0s !important; transition: none !important; } .sweep { animation: none !important; } html { scroll-behavior: auto; } }

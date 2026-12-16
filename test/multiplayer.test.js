@@ -249,6 +249,36 @@ test('a leaver is replaced by a bot and cannot retake a seat mid-round', async (
   await ps[0].denied('room:sit', { seat: 0 }, /locked/);
 });
 
+test('calls: seated players only, signals reach only their target, and leaving clears the call', async (t) => {
+  const { table, client } = await club(t);
+  const { ps, code } = await table();
+  const [a, b, c] = ps;
+  const media = { mic: true, cam: false };
+  await a.denied('call:signal', { to: b.session.id, session: 'x', data: { restart: true } }, /not in the call/);
+  const ra = await a.ok('call:join', media);
+  assert.ok(ra.iceServers.length > 0);
+  const rb = await b.ok('call:join', media);
+  await c.until((x) => Object.keys(x.state.call).length === 2);
+  const data = { description: { type: 'offer', sdp: 'v=0', extra: 'dropped' } };
+  await a.ok('call:signal', { to: b.session.id, session: rb.session, data });
+  await b.until((x) => x.got('call:signal', (s) => s.from === a.session.id && s.session === ra.session && !('extra' in s.data.description)));
+  await a.ok('call:signal', { to: b.session.id, session: 'stale', data });
+  await a.ok('call:signal', { to: c.session.id, session: 'none', data });
+  await a.denied('call:signal', { to: b.session.id, session: rb.session, data: { evil: 1 } }, /Invalid/);
+  assert.equal(b.log.filter(([e]) => e === 'call:signal').length, 1);
+  assert.ok(!c.got('call:signal'));
+  const watcher = await client('Watcher');
+  await watcher.ok('room:join', { code, name: 'Watcher' });
+  await watcher.denied('call:join', media, /seated/);
+  await b.ok('call:media', { mic: false, cam: true });
+  await a.until((x) => x.state.call[b.session.id]?.cam === true);
+  b.socket.disconnect();
+  await a.until((x) => !x.state.call[b.session.id]);
+  await a.ok('room:settings', { calls: false });
+  await a.until((x) => Object.keys(x.state.call).length === 0);
+  await a.denied('call:join', media, /turned calls off/);
+});
+
 test('names and chat are sanitised, and chat and reactions reach everyone', async (t) => {
   assert.equal(cleanName('  <b>Asha‮</b>\n '), 'b Asha /b');
   assert.equal(cleanName('x'.repeat(99)).length, 18);

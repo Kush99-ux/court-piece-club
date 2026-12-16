@@ -3,9 +3,18 @@ const num = (name, fallback, min = 0) => {
   return process.env[name] !== undefined && process.env[name] !== '' && Number.isFinite(v) && v >= min ? v : fallback;
 };
 
+const list = (name, fallback = '') => (process.env[name] ?? fallback).split(',').map((s) => s.trim()).filter(Boolean);
+
+/** STUN finds a direct route between players; TURN relays the call when no direct route exists. */
+const iceServers = [{ urls: list('STUN_URLS', 'stun:stun.l.google.com:19302,stun:stun.cloudflare.com:3478') }];
+if (list('TURN_URLS').length) {
+  iceServers.push({ urls: list('TURN_URLS'), username: process.env.TURN_USERNAME ?? '', credential: process.env.TURN_CREDENTIAL ?? '' });
+}
+
 export const config = {
   port: num('PORT', 3000),
   clientOrigin: process.env.CLIENT_ORIGIN?.split(',').map((s) => s.trim()).filter(Boolean) ?? [],
+  iceServers: iceServers.filter((s) => s.urls.length),
   trustProxy: process.env.TRUST_PROXY === 'true',
   roomTtlMs: num('ROOM_TTL_MINUTES', 60, 1) * 60_000,
   maxRooms: num('MAX_ROOMS', 500, 1),

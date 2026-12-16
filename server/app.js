@@ -9,7 +9,7 @@ import { GameError } from './engine.js';
 import { Room } from './room.js';
 import { mergeSettings } from './settings.js';
 import {
-  cleanChat, cleanCode, cleanName, isSeat, newCode, newToken, playerIdOf, RateLimiter, REACTIONS, validToken,
+  cleanChat, cleanCode, cleanName, cleanSignal, isSeat, newCode, newToken, playerIdOf, RateLimiter, REACTIONS, validToken,
 } from './validate.js';
 
 const DIST = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'dist');
@@ -20,7 +20,7 @@ export function createApp(overrides = {}) {
   const app = express();
   const server = http.createServer(app);
   const io = new Server(server, {
-    maxHttpBufferSize: 8_192,
+    maxHttpBufferSize: 65_536,
     pingInterval: 10_000,
     pingTimeout: 10_000,
     cors: config.clientOrigin.length ? { origin: config.clientOrigin } : undefined,
@@ -32,6 +32,7 @@ export function createApp(overrides = {}) {
     res.set({
       'Content-Security-Policy': "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; connect-src 'self' ws: wss:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
       'X-Content-Type-Options': 'nosniff',
+      'Permissions-Policy': 'camera=(self), microphone=(self), fullscreen=(self)',
       'Referrer-Policy': 'no-referrer',
     });
     next();
@@ -47,6 +48,8 @@ export function createApp(overrides = {}) {
   });
 
   const eventLimit = new RateLimiter(config.eventsPerSecond * 5, 5_000);
+  // Setting up a call sends a short burst of small messages to each of three players.
+  const signalLimit = new RateLimiter(400, 10_000);
   const chatLimit = new RateLimiter(config.chatPerTenSeconds, 10_000);
   const createLimit = new RateLimiter(config.roomsPerMinute, 60_000);
   const joinLimit = new RateLimiter(config.joinsPerMinute, 60_000);
@@ -93,11 +96,11 @@ export function createApp(overrides = {}) {
     };
 
     /** Register a handler: rate limited, payload checked, errors reported through the ack. */
-    const on = (event, handler) => socket.on(event, (payload, ack) => {
+    const on = (event, handler, limit = eventLimit) => socket.on(event, (payload, ack) => {
       if (typeof payload === 'function') { ack = payload; payload = {}; }
       const reply = typeof ack === 'function' ? ack : () => {};
       try {
-        if (!eventLimit.allow(id)) bad('Slow down a little');
+        if (!limit.allow(id)) bad('Slow down a little');
         if (payload === undefined || payload === null) payload = {};
         if (typeof payload !== 'object' || Array.isArray(payload)) bad('Invalid request');
         reply({ ok: true, ...handler(payload) });
@@ -160,6 +163,13 @@ export function createApp(overrides = {}) {
       if (!chatLimit.allow(`r:${id}`)) bad('Too many reactions');
       r.react(id, emoji);
     });
+    const media = ({ mic, cam }) => ({ mic: mic === true, cam: cam === true });
+    on('call:join', (p) => ({ session: current().joinCall(id, media(p)), iceServers: config.iceServers }));
+    on('call:leave', () => { current().leaveCall(id); });
+    on('call:media', (p) => { current().setMedia(id, media(p)); });
+    on('call:signal', ({ to, session, data }) => {
+      current().signal(id, { to: textArg(to), session: textArg(session), data: cleanSignal(data) ?? bad('Invalid request') });
+    }, signalLimit);
     socket.on('disconnect', () => { room?.disconnect(id, socket.id); });
   });
 
@@ -170,7 +180,7 @@ export function createApp(overrides = {}) {
       r.destroy();
       rooms.delete(r.code);
     }
-    for (const l of [eventLimit, chatLimit, createLimit, joinLimit]) l.sweep(now);
+    for (const l of [eventLimit, signalLimit, chatLimit, createLimit, joinLimit]) l.sweep(now);
   };
   const sweeper = setInterval(sweep, 30_000);
   sweeper.unref();

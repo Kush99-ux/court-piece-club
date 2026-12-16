@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { io } from 'socket.io-client';
 import { storage } from './store.js';
 import { playSound } from './sound.js';
+import { Call } from './call.js';
 
 const tokenNow = () => storage.get('cpc-token', 'sessionStorage') || storage.get('cpc-token');
 const socket = io({ auth: (cb) => cb({ token: tokenNow() }), reconnectionDelayMax: 4000 });
@@ -20,6 +21,7 @@ export function useClub() {
   const [reactions, setReactions] = useState([]);
   const [toasts, setToasts] = useState([]);
   const [replaced, setReplaced] = useState(false);
+  const call = useRef(null);
   const [restoring, setRestoring] = useState(() => !!roomInUrl() && storage.get('cpc-room') === roomInUrl());
   const inRoom = useRef(null);
   const isReplaced = useRef(false);
@@ -44,7 +46,16 @@ export function useClub() {
     });
   }), [toast]);
 
+  call.current ??= new Call({
+    toast,
+    // Connection details are sent in bursts; a lost one is retried by the call itself.
+    request: (event, payload, quiet) => (quiet
+      ? (socket.connected && socket.emit(event, payload), Promise.resolve({ ok: true }))
+      : send(event, payload)),
+  });
+
   const exit = useCallback((message) => {
+    call.current.stop();
     inRoom.current = null;
     storage.remove('cpc-room');
     setUrl('');
@@ -77,13 +88,18 @@ export function useClub() {
         const code = inRoom.current || (storage.get('cpc-room') === roomInUrl() ? roomInUrl() : '');
         if (!code || isReplaced.current) return setRestoring(false);
         socket.emit('room:join', { code, name: storage.get('cpc-name') || 'Player' }, (reply) => {
-          if (reply.ok) entered(reply); else exit(reply.error);
+          if (reply.ok) { entered(reply); call.current.returned(); } else exit(reply.error);
           setRestoring(false);
         });
       },
-      disconnect: () => setStatus('reconnecting'),
+      disconnect: () => { setStatus('reconnecting'); call.current.interrupted(); },
       connect_error: () => setStatus('reconnecting'),
-      state: (s) => { if (!isReplaced.current) setState({ ...s, receivedAt: Date.now() }); },
+      state: (s) => {
+        if (isReplaced.current) return;
+        setState({ ...s, receivedAt: Date.now() });
+        call.current.update(s);
+      },
+      'call:signal': (m) => call.current.signal(m),
       'chat:history': setChat,
       chat: (m) => {
         setChat((c) => [...c.slice(-79), m]);
@@ -96,14 +112,14 @@ export function useClub() {
       },
       kicked: () => exit('The host removed you from the room'),
       closed: ({ reason }) => exit(reason),
-      replaced: () => { isReplaced.current = true; setReplaced(true); },
+      replaced: () => { isReplaced.current = true; call.current.stop(); setReplaced(true); },
     };
     Object.entries(on).forEach(([e, f]) => socket.on(e, f));
     return () => Object.entries(on).forEach(([e, f]) => socket.off(e, f));
   }, [entered, exit, toast]);
 
   return {
-    status, state, chat, reactions, toasts, replaced, restoring, toast, send, create, join, leave,
+    call: call.current, status, state, chat, reactions, toasts, replaced, restoring, toast, send, create, join, leave,
     invitedTo: roomInUrl(),
     useHere: () => location.reload(),
     /** Gives this tab its own identity, so one browser can hold two players. */

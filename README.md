@@ -56,6 +56,14 @@ Any Docker host works too: `docker build -t court-piece . && docker run -p 3000:
 
 All environment variables are optional and described in [.env.example](.env.example). Locally, copy it to `.env`. On a host, set them in the dashboard.
 
+## Voice and video calls
+
+Seated players can press **Start call** in the lobby or at the table, then switch their microphone and camera on or off. Tap a video to enlarge it. The host can turn calls off under *House rules*.
+
+- Sound and video travel directly between players, encrypted, and are never sent through or stored on the game server. Connecting directly means players' devices learn each other's internet addresses.
+- Browsers only allow calls on `https` addresses or `localhost`, so they do not work over a plain `http://YOUR-COMPUTER-IP` address.
+- Some networks, often mobile data, block direct connections. A TURN relay fixes this: get an address, username and password from a TURN provider and set `TURN_URLS`, `TURN_USERNAME` and `TURN_CREDENTIAL` on your host. Relayed calls pass through that provider, still encrypted.
+
 ## How it works
 
 | Path | Purpose |
@@ -64,7 +72,8 @@ All environment variables are optional and described in [.env.example](.env.exam
 | `server/room.js` | Seats, host powers, votes, timers, disconnections |
 | `server/app.js` | HTTP, Socket.IO events, validation, rate limits |
 | `server/bots.js` | Bots, which see only what a person in that seat would |
-| `client/src` | The website |
+| `client/src/call.js` | Voice and video connections between players |
+| `client/src` | The rest of the website |
 | `starter/` | The original starter code, kept for reference and not deployed |
 
 - **Identity:** the server gives each browser a random 256-bit token. Others only ever see a hash of it. Returning with the token restores the seat.

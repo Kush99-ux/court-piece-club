@@ -1,6 +1,7 @@
 import { useState } from 'react';
-import { Avatar, copyText, Icon, IconButton, Logo, Modal, PrefButtons, Segmented } from './ui.jsx';
+import { copyText, Icon, IconButton, Logo, Modal, PrefButtons, Segmented } from './ui.jsx';
 import { MODES, Rules, SETTINGS } from './rules.jsx';
+import { CallBar, Face } from './CallUi.jsx';
 import { ChatPanel } from './Panels.jsx';
 
 export default function Lobby({ club }) {
@@ -26,7 +27,7 @@ export default function Lobby({ club }) {
 
   const filled = (p, i) => (
     <>
-      <Avatar person={p} />
+      <Face person={p} club={club} />
       <div className="who">
         <b>{p.name}{i === seat && ' (you)'}</b>
         <span className={p.ready && p.online ? 'ready' : 'not-ready'}>
@@ -86,6 +87,7 @@ export default function Lobby({ club }) {
         </section>
         <div className="start">
           <p role="status">{!full ? `Waiting for ${seats.filter((p) => !p).length} more` : allReady ? 'Everyone is ready' : `Waiting for ${waiting.map((p) => p.name).join(', ')}`}</p>
+          <CallBar club={club} />
           {me && settings.spectators && <button onClick={() => send('room:stand')}>Just watch</button>}
           {me && <button className={me.ready ? '' : 'primary'} onClick={() => send('room:ready', { ready: !me.ready })}>{me.ready ? 'Not ready' : 'I’m ready'}</button>}
           {host && <button className="primary" disabled={!allReady} onClick={() => send('room:start')}>Start game</button>}

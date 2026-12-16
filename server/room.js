@@ -23,6 +23,7 @@ export class Room {
     this.match = null;
     this.votes = new Set();
     this.kicked = new Set();
+    this.call = new Map(); // id -> { session, mic, cam }, for people in the voice and video call
     this.chat = [];
     this.timer = null;
     this.hostTimer = null;
@@ -57,6 +58,7 @@ export class Room {
       this.people.set(id, person);
       if (!asSpectator) this.seats[free] = id;
     }
+    this.call.delete(id);
     person.socketId = socketId;
     person.offlineAt = null;
     this.hostId ??= id;
@@ -78,6 +80,7 @@ export class Room {
   disconnect(id, socketId) {
     const p = this.people.get(id);
     if (!p || p.socketId !== socketId) return;
+    this.call.delete(id);
     p.socketId = null;
     p.offlineAt = this.now();
     if (!this.inGame) p.ready = false;
@@ -99,6 +102,7 @@ export class Room {
     const seat = this.seatOf(id);
     this.people.delete(id);
     this.votes.delete(id);
+    this.call.delete(id);
     if (seat !== null) this.seats[seat] = this.inGame ? this.makeBot().id : null;
     this.notice(`${p.name} left${seat !== null && this.inGame ? '; a bot took the seat' : ''}`, 'warn');
     if (id === this.hostId) { this.hostId = null; this.passHost(); }
@@ -150,6 +154,7 @@ export class Room {
     if (seat === null) return;
     if (!this.settings.spectators) deny('Spectators are turned off in this room');
     this.seats[seat] = null;
+    this.call.delete(id);
     this.people.get(id).ready = false;
     this.sync();
   }
@@ -179,6 +184,7 @@ export class Room {
     const seat = this.seatOf(target);
     if (seat !== null) this.seats[seat] = null;
     this.people.delete(target);
+    this.call.delete(target);
     if (!p.bot) this.kicked.add(target);
     this.notice(`${p.name} was removed by the host`, 'warn');
     this.sync();
@@ -198,6 +204,7 @@ export class Room {
     const next = mergeSettings(this.settings, patch);
     if (!next) deny('That setting is not valid');
     this.settings = next;
+    if (!next.calls) this.call.clear();
     this.unreadyAll();
     this.sync();
   }
@@ -281,6 +288,37 @@ export class Room {
     }
   }
 
+  // ---- voice and video ----------------------------------------------------------------------
+  // Sound and pictures go directly between players. The server only introduces them.
+
+  joinCall(id, { mic, cam }) {
+    if (!this.settings.calls) deny('The host turned calls off for this room');
+    if (this.seatOf(id) === null) deny('Only seated players can join the call');
+    const session = crypto.randomUUID();
+    this.call.set(id, { session, mic, cam });
+    this.touch();
+    this.sync();
+    return session;
+  }
+
+  leaveCall(id) {
+    if (this.call.delete(id)) this.sync();
+  }
+
+  setMedia(id, { mic, cam }) {
+    const entry = this.call.get(id) ?? deny('You are not in the call');
+    Object.assign(entry, { mic, cam });
+    this.sync();
+  }
+
+  /** Relays only between two people in this call, and only to the session it was meant for. */
+  signal(id, { to, session, data }) {
+    const from = this.call.get(id) ?? deny('You are not in the call');
+    const target = this.call.get(to);
+    if (!target || target.session !== session || to === id) return;
+    this.emit(this.people.get(to).socketId, 'call:signal', { from: id, session: from.session, data });
+  }
+
   // ---- chat ---------------------------------------------------------------------------------
 
   say(id, text) {
@@ -354,6 +392,7 @@ export class Room {
       seats: this.seats.map((s) => person(s) ?? null),
       spectators: [...this.people.keys()].filter((p) => this.seatOf(p) === null).map(person),
       game: this.match && engine.viewFor(this.match, seat),
+      call: Object.fromEntries(this.call),
       votes: this.seats.map((s) => !!s && (this.votes.has(s) || this.people.get(s).bot)),
       timeLeft: this.deadline === null ? null : Math.max(0, this.deadline - this.now()),
     };

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Card, CardBack, CardFace, cardName, sortHand, Suit, SUIT_NAMES } from './Card.jsx';
-import { Avatar, IconButton, Modal, PrefButtons, toggleFullscreen, useCountdown } from './ui.jsx';
+import { IconButton, Modal, PrefButtons, toggleFullscreen, useCountdown } from './ui.jsx';
+import { CallBar, Face } from './CallUi.jsx';
 import { ChatPanel, HistoryPanel, roundLabel, StatsPanel } from './Panels.jsx';
 import { MODES, Rules } from './rules.jsx';
 import { setPref, usePrefs } from './store.js';
@@ -24,12 +25,12 @@ function useTableSounds(state) {
   }, [state]);
 }
 
-function Player({ person, place, seat, game: g, seconds, reactions }) {
+function Player({ club, person, place, seat, game: g, seconds, reactions }) {
   const active = g.turn === seat;
   return (
     <div className={`player ${place} ${active ? 'active' : ''} ${person.online ? '' : 'away'}`}>
       <div className="ring">
-        <Avatar person={person} />
+        <Face person={person} club={club} />
         {active && seconds !== null && <i className={seconds < 6 ? 'clock low' : 'clock'}>{Math.ceil(seconds)}</i>}
       </div>
       <div className="plate">
@@ -182,7 +183,8 @@ export default function Table({ club }) {
             {g.indicator ? <Card card={g.indicator} /> : g.hiddenCard ? <CardBack /> : g.trump ? <Suit s={g.trump} /> : <span className="none">?</span>}
             <span>{g.indicator ? 'Your hidden trump' : g.hiddenCard ? 'Hidden trump' : g.trump ? `${SUIT_NAMES[g.trump]} trump` : 'Trump'}</span>
           </div>
-          {seats.map((p, i) => <Player key={i} person={p} place={placeOf(i)} seat={i} game={g} seconds={seconds} reactions={reactions} />)}
+          {seats.map((p, i) => <Player key={i} club={club} person={p} place={placeOf(i)} seat={i} game={g} seconds={seconds} reactions={reactions} />)}
+          <CallBar club={club} />
           <div className="center">
             {g.usesPiles && g.pile > 0 && <div className="pile"><CardBack /><b>{g.pile}</b><span>in the pile</span></div>}
             <div className={tr ? `trick sweep ${tr.collected ? `to-${placeOf(tr.winner)}` : 'to-pile'}` : 'trick'}>

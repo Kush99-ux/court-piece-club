@@ -30,6 +30,27 @@ export const playerIdOf = (token) => crypto.createHash('sha256').update(token).d
 
 export const isSeat = (v) => Number.isInteger(v) && v >= 0 && v < 4;
 
+/** Accepts only the three messages a call needs, rebuilt field by field. Returns null otherwise. */
+export function cleanSignal(v) {
+  if (!v || typeof v !== 'object') return null;
+  if (v.restart === true) return { restart: true };
+  const d = v.description;
+  if (d && ['offer', 'answer'].includes(d.type) && typeof d.sdp === 'string' && d.sdp.length <= 40_000) {
+    return { description: { type: d.type, sdp: d.sdp } };
+  }
+  const c = v.candidate;
+  if (c && typeof c.candidate === 'string' && c.candidate.length <= 1_000) {
+    return {
+      candidate: {
+        candidate: c.candidate,
+        sdpMid: typeof c.sdpMid === 'string' ? c.sdpMid.slice(0, 64) : null,
+        sdpMLineIndex: Number.isInteger(c.sdpMLineIndex) ? c.sdpMLineIndex : null,
+      },
+    };
+  }
+  return null;
+}
+
 export const REACTIONS = ['👏', '😂', '🔥', '😮', '😭', '👑', '❤️', '🫡'];
 
 /** Fixed-window counter keyed by caller. */

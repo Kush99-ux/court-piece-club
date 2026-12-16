@@ -15,6 +15,7 @@ export const SETTING_OPTIONS = {
   turnTimer: [0, 15, 30, 45, 60, 90],
   botTakeover: [true, false],
   spectators: [true, false],
+  calls: [true, false],
 };
 
 export const DEFAULT_SETTINGS = Object.fromEntries(
