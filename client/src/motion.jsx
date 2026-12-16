@@ -55,17 +55,24 @@ const centre = (el) => {
   return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
 };
 
+const DECK_TILT = -4; // ADDED: the centre deck sits slightly turned
+
 /**
- * The cards flying from the dealer to each player, one at a time, in the server's order. Your own cards
- * turn face up on the way to your hand; other players get face-down backs. Mount with key={run.key}.
+ * CHANGED: the cards now fly from the top of the deck in the centre (they used to start at the dealer's
+ * seat), one at a time in the server's order, along a slight curve: sideways movement eases out while the
+ * forward movement eases in. Each card lifts off the felt mid-flight (it grows a little and a bigger shadow
+ * fades in under it). Your own cards turn face up on the way to your hand; other players get face-down backs.
+ * With "reduce motion" there is no flight at all: cards simply appear in hands and counts as they are dealt.
+ * Mount with key={run.key}.
  */
 export function DealLayer({ run, cards, me }) {
+  const reduce = useReducedMotion(); // ADDED
   const [start] = useState(Date.now);
   const [spots, setSpots] = useState(null);
   useLayoutEffect(() => {
     const seatEl = (s) => document.querySelector(`[data-seat="${s}"]`);
     const hand = document.querySelector('.hand');
-    const from = seatEl(run.from);
+    const from = document.querySelector('[data-deck-top]') ?? seatEl(run.from); // CHANGED: from the centre deck
     if (!from) return;
     const to = [0, 1, 2, 3].map((s) => {
       const el = s === me && hand ? hand : seatEl(s);
@@ -73,7 +80,7 @@ export function DealLayer({ run, cards, me }) {
     });
     setSpots({ from: centre(from), to });
   }, [run, me]);
-  if (!spots || run.t0 === -Infinity) return null;
+  if (reduce || !spots || run.t0 === -Infinity) return null; // CHANGED: + reduce
 
   const now = Date.now();
   return (
@@ -83,18 +90,63 @@ export function DealLayer({ run, cards, me }) {
         if (leave + run.flightMs <= now) return null; // landed already
         const to = spots.to[d.seat];
         const mine = !!d.card;
-        const timing = { delay: Math.max(0, leave - start) / 1000, duration: run.flightMs / 1000, ease: [0.2, 0.75, 0.3, 1] };
+        const base = { delay: Math.max(0, leave - start) / 1000, duration: run.flightMs / 1000 };
+        const lift = { ...base, times: [0, 0.45, 1], ease: 'easeOut' };
         return (
           <motion.div key={i} className="deal-card" style={{ left: spots.from.x, top: spots.from.y }}
-            initial={{ x: 0, y: 0, opacity: 0, scale: 0.5, rotate: (i % 5) * 9 - 18 }}
-            animate={{ x: to.x - spots.from.x, y: to.y - spots.from.y, opacity: 1, scale: mine ? 1 : 0.55, rotate: 0 }}
-            transition={{ ...timing, opacity: { ...timing, duration: Math.min(0.12, timing.duration) } }}>
+            initial={{ x: 0, y: 0, opacity: 0, scale: 1, rotate: DECK_TILT }}
+            animate={{ x: to.x - spots.from.x, y: to.y - spots.from.y, opacity: 1, scale: [1, 1.16, mine ? 1 : 0.55], rotate: 0 }}
+            transition={{
+              x: { ...base, ease: [0.25, 0.7, 0.45, 1] }, // CHANGED: different easing on each axis gives a curve
+              y: { ...base, ease: [0.55, 0.15, 0.6, 1] },
+              scale: lift,
+              rotate: { ...base, ease: 'easeOut' },
+              opacity: { ...base, duration: 0.05 },
+            }}>
+            <motion.div className="fly-shadow" initial={{ opacity: 0 }} animate={{ opacity: [0, 0.9, 0] }} transition={lift} />{/* ADDED */}
             {mine
-              ? <FlipCard faceUp front={<div className="card"><CardFace card={d.card} /></div>} back={<CardBack />} initialFaceUp={false} transition={timing} />
+              ? <FlipCard faceUp front={<div className="card"><CardFace card={d.card} /></div>} back={<CardBack />} initialFaceUp={false} transition={{ ...base, ease: [0.3, 0.6, 0.3, 1] }} />
               : <CardBack />}
           </motion.div>
         );
       })}
+    </div>
+  );
+}
+
+/**
+ * ADDED: the face-down deck in the exact centre of the felt. It is one card back with stacked edge layers
+ * (offset shadows) so it looks thick, and it gets thinner as each card leaves it. It stays while the caller
+ * chooses trump (47 cards) and disappears once the last card has been dealt. It keeps its own clock, so only
+ * this small piece redraws as cards leave.
+ */
+export function CentreDeck({ run, phase }) {
+  const [now, setNow] = useState(Date.now);
+  const n = run?.n ?? 0;
+  let gone = 0; // cards that have left the deck in the current deal
+  if (run) {
+    if (run.t0 === -Infinity) gone = n;
+    else if (!run.cardMs) gone = now >= run.t0 ? n : 0;
+    else gone = Math.min(n, Math.max(0, Math.floor((now - run.t0) / run.cardMs) + 1));
+  }
+  useEffect(() => {
+    if (!run || run.t0 === -Infinity || gone >= n) return undefined;
+    const next = run.t0 + gone * run.cardMs; // when the next card leaves
+    const t = setTimeout(() => setNow(Date.now()), Math.max(0, next - Date.now()) + 2);
+    return () => clearTimeout(t);
+  }, [run, gone, n]);
+
+  const left = (n === 5 ? 52 : n) - gone; // the first deal starts from a full deck; the second from what is left
+  if (!run || left <= 0 || (phase !== 'trump' && gone >= n)) return null;
+  const layers = Math.max(1, Math.round((left / 52) * 12));
+  const edges = Array.from({ length: layers }, (_, i) => `${((i + 1) * 0.3).toFixed(1)}px ${((i + 1) * 0.7).toFixed(1)}px 0 ${i % 2 ? '#cfc5ae' : '#efe7d4'}`);
+  return (
+    <div className="deck-spot" role="img" aria-label={`Deck, ${left} ${left === 1 ? 'card' : 'cards'}`}>
+      <div className="deck" style={{ rotate: `${DECK_TILT}deg` }}>
+        <div className="deck-edges" style={{ boxShadow: [...edges, `0 ${layers + 6}px 16px rgba(0, 0, 0, 0.5)`].join(', ') }} />
+        <div className="deck-top" data-deck-top><CardBack /></div>
+      </div>
+      <p className="deck-label">Deck · {left} {left === 1 ? 'card' : 'cards'}</p>
     </div>
   );
 }

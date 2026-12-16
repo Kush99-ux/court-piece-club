@@ -216,8 +216,11 @@ video { display: block; width: 100%; height: 100%; object-fit: cover; } video.mi
 .pile .card { grid-row: 1 / 3; } .pile b { font-size: 22px; align-self: end; } .pile span { font-size: 13px; align-self: start; }
 .status { position: absolute; z-index: 3; left: 50%; bottom: 82px; transform: translateX(-50%); padding: 5px 16px; border-radius: 99px; background: #062920e0; font-size: 15px; white-space: nowrap; max-width: 94%; overflow: hidden; text-overflow: ellipsis; }
 .status.mine { background: var(--gold); color: var(--gold-ink); font-weight: 700; }
-.trump-pick { position: absolute; z-index: 4; left: 50%; top: 46%; transform: translate(-50%, -50%); display: flex; gap: 10px; }
-.trump-pick button { width: 68px; height: 84px; padding: 0; font-size: 38px; background: #fffdf8; color: #17201b; border: 2px solid var(--gold); }
+/* CHANGED: the picker is centred on the deck and leaves a gap for it (two suits each side), and the buttons
+   shrink on narrow screens (never below 46px, so they stay easy to tap) so the row still fits a phone */
+.trump-pick { position: absolute; z-index: 4; left: 50%; top: 50%; transform: translate(-50%, -50%); display: flex; align-items: center; gap: 10px; }
+.trump-pick button { width: clamp(46px, 11vw, 68px); height: calc(clamp(46px, 11vw, 68px) * 1.24); padding: 0; font-size: clamp(26px, 5.5vw, 38px); background: #fffdf8; color: #17201b; border: 2px solid var(--gold); }
+.trump-pick button:nth-child(2) { margin-right: calc(var(--card-w) + 30px); }
 .trump-pick .suit.red { color: #c5202f; }
 .hand-zone { --w: clamp(62px, 12.5vmin, 104px); position: relative; z-index: 5; container-type: inline-size; padding-bottom: max(4px, env(safe-area-inset-bottom)); }
 .hand-action { position: absolute; z-index: 30; left: 0; right: 0; bottom: 100%; margin-bottom: 4px; display: flex; justify-content: center; flex-wrap: wrap; gap: 8px; pointer-events: none; }
@@ -235,6 +238,14 @@ video { display: block; width: 100%; height: 100%; object-fit: cover; } video.mi
 .deal-layer { position: fixed; inset: 0; z-index: 50; pointer-events: none; overflow: hidden; }
 .deal-card { position: absolute; width: var(--card-w); margin: calc(var(--card-w) * -.7) 0 0 calc(var(--card-w) / -2); will-change: transform, opacity; }
 .deal-card .card, .flip-face > .card { width: 100%; }
+/* ADDED: mid-flight lift shadow (only its opacity animates) and the centre deck */
+.fly-shadow { position: absolute; inset: 0; border-radius: calc(var(--card-w) * .08); box-shadow: 0 16px 26px rgba(0, 0, 0, .55), 0 4px 8px rgba(0, 0, 0, .35); }
+.deck-spot { position: absolute; z-index: 2; left: 50%; top: 50%; translate: -50% -50%; pointer-events: none; } /* centred on the deck itself */
+.deck { position: relative; width: var(--card-w); aspect-ratio: 5 / 7; }
+.deck-edges { position: absolute; inset: 0; border-radius: calc(var(--card-w) * .08); background: #efe7d4; }
+.deck-top { position: absolute; inset: 0; }
+.deck-top .card { width: 100%; }
+.deck-label { position: absolute; left: 50%; top: calc(100% + 12px); translate: -50% 0; margin: 0; font-size: 13px; letter-spacing: .06em; color: rgba(241, 240, 234, .78); text-shadow: 0 1px 0 rgba(0, 0, 0, .45); white-space: nowrap; }
 .flip { position: relative; width: var(--card-w, 70px); aspect-ratio: 5 / 7; perspective: 600px; flex: none; }
 .flip-inner { position: absolute; inset: 0; transform-style: preserve-3d; }
 .flip-face { position: absolute; inset: 0; backface-visibility: hidden; -webkit-backface-visibility: hidden; }
@@ -294,6 +305,9 @@ video { display: block; width: 100%; height: 100%; object-fit: cover; } video.mi
   .felt:has(.player.bottom .live) .status { bottom: 86px; }
   .felt .video-btn { --size: 68px; } .player.bottom .video-btn { --size: 52px; }
   .pile { left: auto; right: -158px; top: -150px; }
+  /* ADDED: on phones the suits go two above and two below the deck, so they stay clear of the side players */
+  .trump-pick { display: grid; grid-template-columns: repeat(2, auto); column-gap: 12px; row-gap: calc(var(--card-w) * 1.4 + 64px); }
+  .trump-pick button:nth-child(2) { margin-right: 0; }
 }
 @media (max-height: 520px) {
   .game { --card-w: 46px; } .hand-zone { --w: 58px; } .felt-wrap { padding-top: 6px; } .felt { border-radius: 60px; border-width: 6px; } .felt::after { display: none; }

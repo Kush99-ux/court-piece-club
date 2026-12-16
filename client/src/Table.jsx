@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'; // CHANGED: + useLayoutEffect
 import { AnimatePresence, motion } from 'motion/react'; // ADDED
 import { Card, CardBack, CardFace, cardName, sortHand, Suit, SUIT_NAMES } from './Card.jsx';
-import { CountUp, DealLayer, FlipCard, useDeal } from './motion.jsx'; // ADDED
+import { CentreDeck, CountUp, DealLayer, FlipCard, useDeal } from './motion.jsx'; // ADDED (CHANGED: + CentreDeck)
 import { celebrate } from './celebrate.js'; // ADDED
 import { IconButton, Modal, PrefButtons, toggleFullscreen, useCountdown } from './ui.jsx';
 import { CallBar, Face } from './CallUi.jsx';
@@ -283,6 +283,7 @@ export default function Table({ club }) {
           </div>
           {seats.map((p, i) => <Player key={i} club={club} person={p} place={placeOf(i)} seat={i} game={g} seconds={seconds} reactions={reactions} count={g.counts[i] - deal.pendingCount(i)} />)}{/* CHANGED: + count */}
           <CallBar club={club} />
+          <CentreDeck run={deal.run} phase={g.phase} />{/* ADDED: the deck in the middle while dealing and while trump is chosen */}
           <div className="center" ref={centerRef}>
             {g.usesPiles && g.pile > 0 && <div className="pile"><CardBack /><b>{g.pile}</b><span>in the pile</span></div>}
             <div className="trick">
