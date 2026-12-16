@@ -185,7 +185,10 @@ export function createApp(overrides = {}) {
       }
     });
     on('music:control', ({ action, key }) => { current().controlMusic(id, textArg(action), textArg(key)); });
-    on('music:ended', ({ key }) => { current().songEnded(id, textArg(key)); });
+    const find = (videoId) => lookUp(videoId, config.youtubeFetch);
+    const report = (err) => console.error('Unexpected error moving to the next song:', err);
+    on('music:skip', ({ key, similar }) => { current().skipSong(id, textArg(key), similar, find).catch(report); });
+    on('music:ended', ({ key, similar }) => { current().songEnded(id, textArg(key), similar, find).catch(report); });
     const media = ({ mic, cam }) => ({ mic: mic === true, cam: cam === true });
     on('call:join', (p) => ({ session: current().joinCall(id, media(p)), iceServers: ice.get() })); // CHANGED: was config.iceServers
     on('call:leave', () => { current().leaveCall(id); });

@@ -86,12 +86,32 @@ export class Jukebox {
     this.onEnded(this.key);
   }
 
+  /**
+   * Songs like this one, from the Mix YouTube makes for every song. Uses the same visible player, so it
+   * is only for when the song is over. Empty when the room does not need any or YouTube has none.
+   */
+  async suggestions() {
+    const { auto, queue, fresh, current } = this.music;
+    if (!auto || queue.length || fresh || !this.ready || !current) return [];
+    this.reported = true;
+    this.player.cuePlaylist({ listType: 'playlist', list: `RD${current.videoId}`, index: 0 });
+    for (let i = 0; i < 20 && !this.closed && this.key === this.music.current?.key; i++) {
+      await new Promise((r) => setTimeout(r, 200));
+      const ids = this.player.getPlaylist?.();
+      if (ids?.length) return ids.slice(0, 50);
+    }
+    return [];
+  }
+
   keepTime() {
     if (!this.ready || !this.music?.playing || this.key !== this.music.current?.key) return;
-    if (this.player.getPlayerState() !== window.YT.PlayerState.PLAYING) return; // paused by this listener, an advert or loading
+    const { PLAYING, PAUSED, BUFFERING } = window.YT.PlayerState;
+    const now = this.player.getPlayerState();
     const length = this.player.getDuration();
     const place = this.place();
-    if (length > 0 && place > length + 2) { this.finished(); return; }
+    // The room's clock has passed the end: move on, even if this player is stalled or paused.
+    if (length > 0 && place > length + (now === PLAYING ? 2 : 8) && [PLAYING, PAUSED, BUFFERING].includes(now)) { this.finished(); return; }
+    if (now !== PLAYING) return; // paused by this listener, an advert or loading
     if (Math.abs(this.player.getCurrentTime() - place) < DRIFT || this.fixes >= MAX_FIXES || Date.now() - this.fixedAt < 5000) return;
     this.fixes += 1;
     this.fixedAt = Date.now();

@@ -346,10 +346,10 @@ export class Room {
     this.sync();
   }
 
-  /** action: skip, pause, play or remove. key: the song it is about. */
+  /** action: pause, play, remove, or autoplay on/off. key: the song it is about. */
   controlMusic(id, action, key) {
     this.requireDj(id);
-    if (action === 'skip') this.music.skip(key);
+    if (action === 'auto-on' || action === 'auto-off') this.music.auto = action === 'auto-on';
     else if (action === 'remove') this.music.remove(key, id, id === this.hostId);
     else if (action === 'pause' || action === 'play') this.music.setPlaying(key, action === 'play');
     else deny('Unknown action');
@@ -357,12 +357,17 @@ export class Room {
     this.sync();
   }
 
+  skipSong(id, key, similar, find) {
+    this.requireDj(id);
+    this.touch();
+    return this.music.moveOn(key, similar, find, () => this.sync());
+  }
+
   /** A listener's player reached the end. The first report moves everyone on; the rest name an old song. */
-  songEnded(id, key) {
+  async songEnded(id, key, similar, find) {
     if (this.seatOf(id) === null) return;
     if (this.music.current?.key !== key || !this.music.playing || this.music.elapsed() < 3000) return;
-    this.music.next();
-    this.sync();
+    await this.music.moveOn(key, similar, find, () => this.sync());
   }
 
   // ---- chat ---------------------------------------------------------------------------------

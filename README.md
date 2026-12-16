@@ -97,6 +97,7 @@ Free allowances and prices change, so check the provider's pricing page. At the 
 Players paste YouTube links, and the songs play in order for everyone who chooses to listen. No account or API key is needed.
 
 - The server keeps the queue and the clock (`server/music.js`); each listener's own YouTube player follows it (`client/src/youtube.js`). Nothing is streamed through the server.
+- Autoplay: when the queue is empty, a listener's player asks YouTube for its Mix of similar songs and the server picks the next one that has not been played. YouTube does not document Mixes for embedded players, so this could stop working; the queue itself would not be affected.
 - The host chooses who controls the music under House rules: all players, only the host, or off. Volume and "stop listening" affect only the person who uses them.
 - YouTube's rules need the player to stay visible, at least 200 x 200 pixels, and uncovered, so the page makes room for it. Please keep it that way. The `Referrer-Policy` header must also keep sending the site's address, or YouTube refuses to play.
 - Some videos cannot be played on other sites, adverts can put one listener out of step for a while, and on iPhones volume is set with the phone's buttons.

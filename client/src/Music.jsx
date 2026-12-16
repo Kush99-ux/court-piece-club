@@ -6,6 +6,8 @@ import { Jukebox } from './youtube.js';
 /** May this person add, pause and skip? The server checks again. */
 const canControl = ({ settings, seat, hostId, you }) => settings.music === 'players' ? seat !== null : settings.music === 'host' && hostId === you;
 
+const credit = (song) => (song.byName ? `Added by ${song.byName}` : 'Picked by YouTube autoplay');
+
 /** The visible player. It sits beside the page, never under anything, and lives from lobby to table. */
 export function MusicDock({ club }) {
   const { state, send, music } = club;
@@ -16,8 +18,10 @@ export function MusicDock({ club }) {
   const [problem, setProblem] = useState(null);
   const inCharge = canControl(state);
 
+  // When nothing is queued, YouTube is asked for similar songs first.
+  const leaveSong = async (event, key) => send(event, { key, similar: await jukebox.current.suggestions() });
   useEffect(() => {
-    jukebox.current = new Jukebox(box.current, { volume: musicVolume, onProblem: setProblem, onEnded: (key) => send('music:ended', { key }) });
+    jukebox.current = new Jukebox(box.current, { volume: musicVolume, onProblem: setProblem, onEnded: (key) => leaveSong('music:ended', key) });
     return () => jukebox.current.close();
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { jukebox.current.update(state.music, state.receivedAt); }, [state]);
@@ -29,10 +33,10 @@ export function MusicDock({ club }) {
       <div className="music-video" ref={box} />
       <div className="music-info">
         <p className="music-title" title={current.title}>{current.title}</p>
-        <p className={problem ? 'music-note bad' : 'music-note'} role="status">{problem ?? (playing ? `Added by ${current.byName}` : 'Paused for everyone')}</p>
+        <p className={problem ? 'music-note bad' : 'music-note'} role="status">{state.music.finding ? 'Finding a similar song…' : problem ?? (playing ? credit(current) : 'Paused for everyone')}</p>
         <div className="music-buttons">
           {inCharge && <IconButton icon={playing ? 'pause' : 'play'} label={playing ? 'Pause YouTube for everyone' : 'Play YouTube for everyone'} onClick={() => control(playing ? 'pause' : 'play')} />}
-          {inCharge && <IconButton icon="skip" label="Skip this song for everyone" onClick={() => control('skip')} />}
+          {inCharge && <IconButton icon="skip" label="Skip this song for everyone" disabled={state.music.finding} onClick={() => leaveSong('music:skip', current.key)} />}
           <IconButton icon="close" label="Stop listening (only you)" onClick={music.stop} />
         </div>
         <input type="range" min="0" max="100" value={musicVolume} aria-label="Music volume, only for you" title="Volume, only for you" onChange={(e) => setPref('musicVolume', Number(e.target.value))} />
@@ -69,7 +73,7 @@ export function MusicPanel({ club }) {
       {!current && <p className="empty-note">Nothing is playing yet.{inCharge && ' Open YouTube, copy a song’s link and paste it above.'}</p>}
       {current && (
         <ol className="queue">
-          <li className="now"><span><b>{current.title}</b><small>{state.music.playing ? 'Playing' : 'Paused'} · added by {current.byName}</small></span></li>
+          <li className="now"><span><b>{current.title}</b><small>{state.music.playing ? 'Playing' : 'Paused'} · {credit(current)}</small></span></li>
           {queue.map((s) => (
             <li key={s.key}>
               <span><b>{s.title}</b><small>Added by {s.byName}</small></span>
@@ -78,6 +82,10 @@ export function MusicPanel({ club }) {
           ))}
         </ol>
       )}
+      <label className="check">
+        <input type="checkbox" checked={state.music.auto} disabled={!inCharge} onChange={(e) => send('music:control', { action: e.target.checked ? 'auto-on' : 'auto-off', key: '' })} />
+        <span><b>Autoplay</b>When the queue ends, keep going with similar songs from YouTube.</span>
+      </label>
       <p className="fine">
         Songs play from YouTube, sometimes with adverts. By adding a song or listening you accept <a href="https://www.youtube.com/t/terms" target="_blank" rel="noopener">YouTube’s terms</a> and our <button type="button" className="link" onClick={() => setPrivacy(true)}>privacy notes</button>.
       </p>

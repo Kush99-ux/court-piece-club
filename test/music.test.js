@@ -21,7 +21,7 @@ test('look-up cleans titles and refuses missing or blocked videos', async () => 
   assert.equal(await lookUp(ID, async () => { throw new Error('offline'); }), 'YouTube video');
 });
 
-test('the shared clock survives pausing, and stale skips do nothing', () => {
+test('the shared clock survives pausing, and stale skips do nothing', async () => {
   let now = 1_000_000;
   const m = new Music(() => now);
   for (const title of ['A', 'B']) m.add({ videoId: ID, title, by: 'x', byName: 'X' });
@@ -34,14 +34,13 @@ test('the shared clock survives pausing, and stale skips do nothing', () => {
   m.setPlaying(key, true);
   now += 5_000;
   assert.equal(m.elapsed(), 15_000);
-  m.skip(key);
-  m.skip(key);
+  await Promise.all([m.moveOn(key), m.moveOn(key)]);
   assert.equal(m.current.title, 'B');
-  m.skip(m.current.key);
+  await m.moveOn(m.current.key);
   assert.deepEqual([m.current, m.playing], [null, false]);
 });
 
-test('room permissions: players, host only, off, and removing songs', () => {
+test('room permissions: players, host only, off, and removing songs', async () => {
   let now = 0;
   const room = new Room('ABC234', { emit: () => {}, config, now: () => now });
   for (const n of ['a', 'b', 'c', 'd', 'watcher']) room.join(n, n, `s-${n}`);
@@ -53,10 +52,12 @@ test('room permissions: players, host only, off, and removing songs', () => {
   room.controlMusic('a', 'remove', two.key);
   assert.equal(room.music.queue.length, 0);
   const { key } = room.music.current;
-  room.songEnded('c', key);
+  await room.songEnded('c', key);
   assert.ok(room.music.current, 'a report straight after the start is ignored');
   now = 60_000;
-  room.songEnded('c', key);
+  await room.songEnded('watcher', key);
+  assert.ok(room.music.current, 'spectators cannot end a song');
+  await room.songEnded('c', key);
   assert.equal(room.music.current, null);
   room.updateSettings('a', { music: 'host' });
   assert.throws(() => room.addSong('b', ID, 'T'), /host/);
@@ -65,4 +66,26 @@ test('room permissions: players, host only, off, and removing songs', () => {
   assert.equal(room.stateFor('b').music.current, null);
   assert.throws(() => room.addSong('a', ID, 'T'), /turned music off/);
   room.destroy();
+});
+
+test('autoplay picks a similar song that is new and playable, and people come first', async () => {
+  const id = (c) => c.repeat(11);
+  const m = new Music(() => 0);
+  const find = async (v) => { if (v === id('b')) throw new Error('blocked'); return `Title ${v[0]}`; };
+  m.add({ videoId: id('a'), title: 'A', by: 'x', byName: 'X' });
+  await m.moveOn(m.current.key, [id('a'), id('b'), 'bad id', {}, id('c'), id('d'), id('e')], find);
+  assert.deepEqual([m.current.videoId, m.current.byName, m.playing], [id('c'), null, true]);
+  assert.equal(m.view().fresh, true);
+  await m.moveOn(m.current.key, undefined, find);
+  assert.equal(m.current.videoId, id('d'), 'carries on from the same suggestions');
+
+  // Someone adds a song while the next one is being looked up: theirs plays.
+  const slow = async (v) => { m.add({ videoId: id('z'), title: 'Z', by: 'x', byName: 'X' }); return find(v); };
+  await m.moveOn(m.current.key, undefined, slow);
+  assert.equal(m.current.title, 'Z');
+  assert.equal(m.view().fresh, false);
+
+  m.auto = false;
+  await m.moveOn(m.current.key, [id('f')], find);
+  assert.equal(m.current, null);
 });
