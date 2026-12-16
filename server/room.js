@@ -7,6 +7,7 @@ import crypto from 'node:crypto';
 import * as engine from './engine.js';
 import { GameError } from './engine.js';
 import { botAction } from './bots.js';
+import { Music } from './music.js';
 import { DEFAULT_SETTINGS, mergeSettings } from './settings.js';
 
 const BOT_NAMES = ['Ustad Bot', 'Begum Bot', 'Nawab Bot', 'Rani Bot', 'Munshi Bot', 'Sahib Bot', 'Chacha Bot'];
@@ -25,6 +26,7 @@ export class Room {
     this.kicked = new Set();
     this.call = new Map(); // id -> { session, mic, cam }, for people in the voice and video call
     this.chat = [];
+    this.music = new Music(now);
     this.timer = null;
     this.hostTimer = null;
     this.turnKey = null;
@@ -207,6 +209,7 @@ export class Room {
     if (!next) deny('That setting is not valid');
     this.settings = next;
     if (!next.calls) this.call.clear();
+    if (next.music === 'off') this.music.clear();
     this.unreadyAll();
     this.sync();
   }
@@ -326,6 +329,42 @@ export class Room {
     this.emit(this.people.get(to).socketId, 'call:signal', { from: id, session: from.session, data });
   }
 
+  // ---- music ------------------------------------------------------------------------------
+
+  requireDj(id) {
+    if (this.settings.music === 'off') deny('The host turned music off for this room');
+    if (this.settings.music === 'host') this.requireHost(id);
+    else if (this.seatOf(id) === null) deny('Only seated players can control the music');
+  }
+
+  addSong(id, videoId, title) {
+    this.requireDj(id);
+    const { name } = this.people.get(id);
+    this.music.add({ videoId, title, by: id, byName: name });
+    this.notice(`${name} added ${title}`);
+    this.touch();
+    this.sync();
+  }
+
+  /** action: skip, pause, play or remove. key: the song it is about. */
+  controlMusic(id, action, key) {
+    this.requireDj(id);
+    if (action === 'skip') this.music.skip(key);
+    else if (action === 'remove') this.music.remove(key, id, id === this.hostId);
+    else if (action === 'pause' || action === 'play') this.music.setPlaying(key, action === 'play');
+    else deny('Unknown action');
+    this.touch();
+    this.sync();
+  }
+
+  /** A listener's player reached the end. The first report moves everyone on; the rest name an old song. */
+  songEnded(id, key) {
+    if (this.seatOf(id) === null) return;
+    if (this.music.current?.key !== key || !this.music.playing || this.music.elapsed() < 3000) return;
+    this.music.next();
+    this.sync();
+  }
+
   // ---- chat ---------------------------------------------------------------------------------
 
   say(id, text) {
@@ -414,6 +453,7 @@ export class Room {
       spectators: [...this.people.keys()].filter((p) => this.seatOf(p) === null).map(person),
       game: this.match && engine.viewFor(this.match, seat),
       call: Object.fromEntries(this.call),
+      music: this.music.view(),
       votes: this.seats.map((s) => !!s && (this.votes.has(s) || this.people.get(s).bot)),
       // CHANGED: no countdown during the deal; it starts when the deal ends
       timeLeft: this.deadline === null || this.dealing ? null : Math.max(0, this.deadline - this.now()),

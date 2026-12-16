@@ -7,6 +7,7 @@ import { Server } from 'socket.io';
 import { config as defaults } from './config.js';
 import { GameError } from './engine.js';
 import { Room } from './room.js';
+import { lookUp, videoIdOf } from './music.js';
 import { mergeSettings } from './settings.js';
 import { iceServerSource } from './turn.js'; // ADDED: STUN/TURN list, including renewed Cloudflare credentials
 import {
@@ -32,10 +33,11 @@ export function createApp(overrides = {}) {
   app.disable('x-powered-by');
   app.use((_req, res, next) => {
     res.set({
-      'Content-Security-Policy': "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; connect-src 'self' ws: wss:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
+      'Content-Security-Policy': "default-src 'self'; script-src 'self' https://www.youtube.com; frame-src https://www.youtube.com; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; connect-src 'self' ws: wss:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
       'X-Content-Type-Options': 'nosniff',
-      'Permissions-Policy': 'camera=(self), microphone=(self), fullscreen=(self)',
-      'Referrer-Policy': 'no-referrer',
+      'Permissions-Policy': 'camera=(self), microphone=(self), fullscreen=(self "https://www.youtube.com")',
+      // YouTube requires the site's address; other sites get only the domain, never the room code.
+      'Referrer-Policy': 'strict-origin-when-cross-origin',
     });
     next();
   });
@@ -53,6 +55,7 @@ export function createApp(overrides = {}) {
   // Setting up a call sends a short burst of small messages to each of three players.
   const signalLimit = new RateLimiter(400, 10_000);
   const chatLimit = new RateLimiter(config.chatPerTenSeconds, 10_000);
+  const songLimit = new RateLimiter(10, 60_000);
   const createLimit = new RateLimiter(config.roomsPerMinute, 60_000);
   const joinLimit = new RateLimiter(config.joinsPerMinute, 60_000);
 
@@ -165,6 +168,24 @@ export function createApp(overrides = {}) {
       if (!chatLimit.allow(`r:${id}`)) bad('Too many reactions');
       r.react(id, emoji);
     });
+    // Adding a song waits for YouTube, so the room is checked again before anything changes.
+    socket.on('music:add', async (payload, ack) => {
+      const reply = typeof ack === 'function' ? ack : () => {};
+      try {
+        if (!eventLimit.allow(id)) bad('Slow down a little');
+        current().requireDj(id);
+        const videoId = videoIdOf(payload?.link) ?? bad('Paste a link to a YouTube video');
+        if (!songLimit.allow(id)) bad('You are adding songs too quickly');
+        const title = await lookUp(videoId, config.youtubeFetch);
+        current().addSong(id, videoId, title);
+        reply({ ok: true });
+      } catch (err) {
+        if (!(err instanceof GameError)) console.error('Unexpected error in music:add:', err);
+        reply({ ok: false, error: err instanceof GameError ? err.message : 'Something went wrong' });
+      }
+    });
+    on('music:control', ({ action, key }) => { current().controlMusic(id, textArg(action), textArg(key)); });
+    on('music:ended', ({ key }) => { current().songEnded(id, textArg(key)); });
     const media = ({ mic, cam }) => ({ mic: mic === true, cam: cam === true });
     on('call:join', (p) => ({ session: current().joinCall(id, media(p)), iceServers: ice.get() })); // CHANGED: was config.iceServers
     on('call:leave', () => { current().leaveCall(id); });
@@ -182,7 +203,7 @@ export function createApp(overrides = {}) {
       r.destroy();
       rooms.delete(r.code);
     }
-    for (const l of [eventLimit, signalLimit, chatLimit, createLimit, joinLimit]) l.sweep(now);
+    for (const l of [eventLimit, signalLimit, songLimit, chatLimit, createLimit, joinLimit]) l.sweep(now);
   };
   const sweeper = setInterval(sweep, 30_000);
   sweeper.unref();

@@ -3,6 +3,7 @@ import { useClub } from './useClub.js';
 import { storage } from './store.js';
 import { Card } from './Card.jsx';
 import { Logo, Modal, PrefButtons } from './ui.jsx';
+import { MusicDock, Privacy } from './Music.jsx';
 import { MODES, Rules } from './rules.jsx';
 import Lobby from './Lobby.jsx';
 import Table from './Table.jsx';
@@ -16,6 +17,7 @@ function Landing({ club }) {
   const [joining, setJoining] = useState(!!invited);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [privacy, setPrivacy] = useState(false);
 
   const run = async (action) => {
     if (!name.trim()) {
@@ -58,7 +60,7 @@ function Landing({ club }) {
                 <button className="primary" disabled={busy}>{joining ? 'Join Room' : 'Create Room'}</button>
                 <button type="button" onClick={() => setJoining(!joining)}>{joining ? 'Create instead' : 'Join Room'}</button>
               </div>
-              <p className="fine">No sign-up. Short of four? Fill the empty seats with bots.</p>
+              <p className="fine">No sign-up. Short of four? Fill the empty seats with bots. <button type="button" className="link" onClick={() => setPrivacy(true)}>Privacy</button></p>
             </form>
           </div>
           <div className="hero-table" aria-hidden="true">
@@ -71,6 +73,7 @@ function Landing({ club }) {
         </section>
         <section id="how"><h2>How to play</h2><Rules /></section>
       </main>
+      {privacy && <Modal title="Privacy" onClose={() => setPrivacy(false)}><Privacy /></Modal>}
     </div>
   );
 }
@@ -81,9 +84,11 @@ export default function App() {
   let page = <Landing club={club} />;
   if (state) page = state.game ? <Table club={club} /> : <Lobby club={club} />;
   else if (restoring) page = <div className="restoring"><Logo /><p>Taking you back to your table…</p></div>;
+  const withMusic = !!state?.music.current && club.music.listening && !replaced;
   return (
-    <>
+    <div className={withMusic ? 'with-music' : undefined}>
       {status !== 'online' && <div className="offline" role="status">{status === 'connecting' ? 'Connecting to the club…' : 'Connection lost. Reconnecting…'}</div>}
+      {withMusic && <MusicDock club={club} />}
       {page}
       <div className="toasts" aria-live="polite">{toasts.map((t) => <p key={t.id} className={t.kind}>{t.text}</p>)}</div>
       {replaced && (
@@ -95,6 +100,6 @@ export default function App() {
           </div>
         </Modal>
       )}
-    </>
+    </div>
   );
 }

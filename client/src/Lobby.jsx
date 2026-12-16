@@ -3,6 +3,7 @@ import { copyText, Icon, IconButton, Logo, Modal, PrefButtons, Segmented } from 
 import { MODES, Rules, SETTINGS } from './rules.jsx';
 import { CallBar, Face } from './CallUi.jsx';
 import { ChatPanel } from './Panels.jsx';
+import { MusicPanel } from './Music.jsx';
 
 export default function Lobby({ club }) {
   const { state, send, toast, leave } = club;
@@ -112,6 +113,7 @@ export default function Lobby({ club }) {
             ))}
           </details>
         </section>
+        {settings.music !== 'off' && <section className="lobby-music"><h2>Music</h2><MusicPanel club={club} /></section>}
         <section className="lobby-chat"><h2>Chat</h2><ChatPanel club={club} /></section>
       </main>
       {rules && <Modal title="Rules" wide onClose={() => setRules(false)}><Rules /></Modal>}

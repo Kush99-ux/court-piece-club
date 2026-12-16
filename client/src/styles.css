@@ -396,3 +396,59 @@ video { display: block; width: 100%; height: 100%; object-fit: cover; } video.mi
 }
 /* CHANGED: removed the .sweep rule (that animation is gone). Motion follows the same setting via MotionConfig. */
 @media (prefers-reduced-motion: reduce) { *, *::before { animation-duration: .01ms !important; animation-delay: 0s !important; transition: none !important; } html { scroll-behavior: auto; } }
+
+/* ---- music: YouTube's player needs at least 200 x 200 px and nothing on top of it, so the page makes room ---- */
+.link { display: inline; min-height: 0; padding: 0; border: 0; background: none; box-shadow: none; color: inherit; font: inherit; text-decoration: underline; cursor: pointer; }
+.music-panel { display: grid; gap: 12px; align-content: start; } .music-panel form { display: flex; gap: 8px; } .music-panel form input { flex: 1; min-width: 0; }
+.music-panel > .primary { display: flex; gap: 8px; align-items: center; justify-content: center; }
+.queue { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; } .queue li { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border-radius: 10px; }
+.queue li > span { flex: 1; min-width: 0; } .queue b { display: block; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .queue small { color: var(--dim); font-size: 14px; }
+.queue .now { background: var(--raised); } .queue .now b { font-weight: 700; white-space: normal; overflow-wrap: anywhere; }
+.music-dock { position: fixed; z-index: 95; top: 0; right: 0; width: var(--dock-w); height: var(--dock-h); display: grid; grid-template-rows: 200px minmax(0, 1fr); color: var(--text); background: var(--surface); border-left: 1px solid var(--brass-line); border-bottom: 1px solid var(--brass-line); }
+.music-video { min-width: 200px; min-height: 200px; background: #000; } .music-video iframe { display: block; width: 100%; height: 100%; border: 0; }
+.music-info { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 10px; align-content: center; align-items: center; padding: 8px 12px; min-width: 0; }
+.music-title { grid-column: 1 / -1; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.music-note { grid-column: 1 / -1; font-size: 14px; line-height: 1.3; color: var(--dim); } .music-note.bad { color: var(--bad); }
+.music-buttons { display: flex; gap: 6px; grid-column: 2; grid-row: 3; } .music-info input { grid-column: 1; grid-row: 3; width: 100%; min-width: 0; padding: 0; accent-color: var(--gold); }
+.with-music { --dock-w: 340px; --dock-h: 324px; }
+@media (min-width: 861px), (max-height: 520px) {
+  .with-music > .lobby, .with-music > .game { margin-right: var(--dock-w); }
+  .with-music .game.with-panel { grid-template-columns: minmax(0, 1fr); }
+  .with-music .panel { position: fixed; z-index: 60; inset: var(--dock-h) 0 0 auto; width: var(--dock-w); height: auto; border: 0; border-left: 1px solid var(--brass-line); border-radius: 0; box-shadow: none; }
+  .with-music .offline { right: var(--dock-w); } .with-music .toasts { left: calc((100vw - var(--dock-w)) / 2); max-width: calc(92vw - var(--dock-w)); }
+}
+@media (max-height: 520px) {
+  .with-music { --dock-w: 220px; --dock-h: 100dvh; } .music-dock { border-bottom: 0; }
+  .with-music .panel { inset: 0 var(--dock-w) 0 auto; width: min(320px, 55vw); border-left: 1px solid var(--brass-line); }
+}
+@media (max-width: 860px) and (min-height: 521px) {
+  .with-music { --dock-w: 100%; --dock-h: 201px; padding-top: var(--dock-h); }
+  .music-dock { grid-template: 200px / minmax(200px, 1.4fr) minmax(0, 1fr); border-left: 0; }
+  .music-info { grid-template-columns: minmax(0, 1fr); padding: 8px 10px; } .music-title { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; line-height: 1.25; }
+  .music-buttons { grid-column: 1; grid-row: 4; gap: 4px; } .music-buttons .icon-btn { flex: 1; min-width: 0; padding: 0; } .music-info input { grid-row: 3; }
+  .with-music .game { height: calc(100dvh - var(--dock-h)); } .with-music .offline { top: var(--dock-h); } .with-music .toasts { top: calc(var(--dock-h) + 64px); }
+  .with-music .panel { height: min(64dvh, 520px, calc(100dvh - var(--dock-h) - 8px)); }
+}
+.side.us .count span::after, .side.us small span::after { content: none; } /* "(us)" belongs to the team name only */
+@media (max-width: 620px) {
+  .scorebar { grid-template-columns: minmax(0, 1fr) auto; } .scorebar nav { gap: 2px; }
+  .table-id { min-width: 0; } .table-id span { display: block; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+}
+/* Phones held upright with the video on screen: a lower, tighter table */
+@media (max-width: 620px) and (min-height: 521px) {
+  .with-music .game { --card-w: 44px; } .with-music .hand-zone { --w: 54px; }
+  .with-music .scores { padding-block: 0; } .with-music .scores b { font-size: 20px; } .with-music .scores small, .with-music .scores span { font-size: 13px; }
+  .with-music .felt-wrap { padding: 4px 4px 0; } .with-music .rim { padding: 4px; border-radius: 60px; } .with-music .rail { padding: 5px; border-radius: 56px; } .with-music .rail::before, .with-music .felt::after { display: none; } .with-music .felt { border-radius: 50px; }
+  .with-music .avatar { width: 32px; height: 32px; } .with-music .player { gap: 4px; } .with-music .plate { padding: 2px 7px; } .with-music .plate b { font-size: 14px; }
+  .with-music .player.top { top: 4px; } .with-music .player.bottom { bottom: 4px; } .with-music .player.left, .with-music .player.right { top: 52%; } .with-music .center { top: 47%; }
+  .with-music .trump { left: 12px; top: 10px; --card-w: 26px; } .with-music .trump > span:last-child { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .with-music .status { bottom: 50px; padding: 3px 12px; font-size: 14px; }
+  .with-music .felt .call-bar { bottom: 6px; right: 6px; } .with-music .felt .video-btn { --size: 44px; } .with-music .pile { right: -140px; top: -120px; }
+  .with-music .trump-pick { display: flex; gap: 6px; top: 45%; } .with-music .trump-pick button { width: 44px; height: 54px; } .with-music .felt:has(.trump-pick) .deck-spot { display: none; }
+  .with-music .hand { height: calc(var(--w) * 1.46 + 40px); } .with-music .hand-action { margin-bottom: -22px; }
+}
+@media (max-height: 520px) {
+  .with-music .music-info { grid-template-columns: minmax(0, 1fr); } .with-music .music-info input { grid-row: 3; } .with-music .music-buttons { grid-row: 4; grid-column: 1; }
+  .with-music .trump > span:last-child { display: none; } .with-music .felt .join-call { width: 44px; padding: 0; } .with-music .felt .join-call span { display: none; }
+  .with-music .player.left, .with-music .player.right { top: 56%; } .with-music .scores { padding-inline: 8px; } .with-music .scores span { font-size: 13px; } .with-music .scorebar { padding-inline: 8px; } .with-music .scorebar nav { gap: 2px; }
+}

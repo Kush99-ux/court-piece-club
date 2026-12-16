@@ -9,7 +9,7 @@ export const storage = {
 
 const touch = window.matchMedia?.('(pointer: coarse)').matches;
 const load = () => {
-  const defaults = { theme: 'dark', sound: true, confirm: !!touch, felt: 'green' }; // CHANGED: + felt
+  const defaults = { theme: 'dark', sound: true, confirm: !!touch, felt: 'green', musicVolume: 50 }; // CHANGED: + felt
   try { return { ...defaults, ...JSON.parse(storage.get('cpc-prefs') || '{}') }; } catch { return defaults; }
 };
 

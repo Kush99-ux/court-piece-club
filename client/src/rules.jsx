@@ -20,6 +20,7 @@ export const SETTINGS = [
   { key: 'turnTimer', label: 'Turn timer', help: 'When time runs out, a card is played for you.', options: [[0, 'Off'], [15, '15 s'], [30, '30 s'], [45, '45 s'], [60, '60 s'], [90, '90 s']] },
   { key: 'botTakeover', label: 'Bot covers lost connections', help: 'The player takes over again as soon as they return.', options: [[true, 'On'], [false, 'Wait for them']] },
   { key: 'calls', label: 'Voice and video call', help: 'Traditionally partners may not talk during a round, so some tables switch this off.', options: [[true, 'Allowed'], [false, 'Off']] },
+  { key: 'music', label: 'Who controls the music', help: 'Songs play through YouTube for everyone who chooses to listen.', options: [['players', 'All players'], ['host', 'Host only'], ['off', 'Music off']] },
   { key: 'spectators', label: 'Spectators', options: [[true, 'Allowed'], [false, 'Not allowed']] },
 ];
 

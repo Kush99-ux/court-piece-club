@@ -16,6 +16,7 @@ export const SETTING_OPTIONS = {
   botTakeover: [true, false],
   spectators: [true, false],
   calls: [true, false],
+  music: ['players', 'host', 'off'],
 };
 
 export const DEFAULT_SETTINGS = Object.fromEntries(

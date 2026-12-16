@@ -21,6 +21,7 @@ export function useClub() {
   const [reactions, setReactions] = useState([]);
   const [toasts, setToasts] = useState([]);
   const [replaced, setReplaced] = useState(false);
+  const [listening, setListening] = useState(false); // to the table's music; a choice made afresh on each visit
   const call = useRef(null);
   const [restoring, setRestoring] = useState(() => !!roomInUrl() && storage.get('cpc-room') === roomInUrl());
   const inRoom = useRef(null);
@@ -60,6 +61,7 @@ export function useClub() {
     storage.remove('cpc-room');
     setUrl('');
     setState(null);
+    setListening(false);
     setChat([]);
     setRestoring(false);
     if (message) toast(message, 'error');
@@ -119,6 +121,7 @@ export function useClub() {
   }, [entered, exit, toast]);
 
   return {
+    music: { listening, listen: () => setListening(true), stop: () => setListening(false) },
     call: call.current, status, state, chat, reactions, toasts, replaced, restoring, toast, send, create, join, leave,
     invitedTo: roomInUrl(),
     useHere: () => location.reload(),

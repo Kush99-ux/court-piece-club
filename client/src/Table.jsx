@@ -6,6 +6,7 @@ import { celebrate } from './celebrate.js'; // ADDED
 import { IconButton, Modal, PrefButtons, Segmented, toggleFullscreen, useCountdown } from './ui.jsx'; // CHANGED: + Segmented
 import { CallBar, Face } from './CallUi.jsx';
 import { ChatPanel, HistoryPanel, roundLabel, StatsPanel } from './Panels.jsx';
+import { MusicPanel } from './Music.jsx';
 import { MODES, Rules } from './rules.jsx';
 import { setPref, usePrefs } from './store.js';
 import { playDeal, playSound } from './sound.js'; // CHANGED: + playDeal
@@ -286,6 +287,7 @@ export default function Table({ club }) {
         <div className="scores">{side(0)}<div className="mid"><span>Trick</span><b>{g.trickNo}</b></div>{side(1)}</div>
         <nav>
           <IconButton icon="chat" label="Chat" badge={unread} aria-pressed={panel === 'chat'} onClick={() => toggle('chat')} />
+          {settings.music !== 'off' && <IconButton icon="music" label={state.music.current && !club.music.listening ? 'Music is playing. Open to listen' : 'Music'} badge={state.music.current && !club.music.listening ? '♪' : null} aria-pressed={panel === 'music'} onClick={() => toggle('music')} />}
           <IconButton icon="history" label="Rounds and statistics" aria-pressed={panel === 'history'} onClick={() => toggle('history')} />
           <IconButton icon="last" label="Previous trick" disabled={!g.lastTrick} onClick={() => setModal('last')} />
           <IconButton icon="gear" label="Settings" onClick={() => setModal('settings')} />
@@ -347,8 +349,8 @@ export default function Table({ club }) {
 
       {panel && (
         <aside className="panel">
-          <header><h2>{panel === 'chat' ? 'Table chat' : 'Rounds'}</h2><IconButton icon="close" label="Close panel" onClick={() => setPanel(null)} /></header>
-          {panel === 'chat' ? <ChatPanel club={club} /> : <div className="scroll"><HistoryPanel game={g} seats={seats} /><h3>Team statistics</h3><StatsPanel game={g} /></div>}
+          <header><h2>{{ chat: 'Table chat', music: 'Music', history: 'Rounds' }[panel]}</h2><IconButton icon="close" label="Close panel" onClick={() => setPanel(null)} /></header>
+          {panel === 'chat' ? <ChatPanel club={club} /> : panel === 'music' ? <div className="scroll"><MusicPanel club={club} /></div> : <div className="scroll"><HistoryPanel game={g} seats={seats} /><h3>Team statistics</h3><StatsPanel game={g} /></div>}
         </aside>
       )}
 
