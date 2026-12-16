@@ -25,13 +25,15 @@ export function Face({ person, club }) {
   const link = me ? 'connected' : media.links[person.id];
   const live = inCall && stream && (me || (entry.cam && link === 'connected'));
   const speaking = inCall && media.speaking[me ? 'me' : person.id];
+  // ADDED: in call debug mode, the tooltip also shows the link state and route, e.g. "connected · relay/udp ↔ srflx".
+  const health = !me && inCall && media.health?.[person.id];
   const note = !entry ? null : inCall && link === 'failed' ? 'not connected' : inCall && link === 'connecting' ? 'connecting' : entry.mic ? 'microphone on' : 'muted';
   return (
     <span className={`face-tile ${live ? 'live' : ''} ${speaking ? 'speaking' : ''}`}>
       {live
         ? <button type="button" className="video-btn" aria-label={`Enlarge ${person.name}’s video`} onClick={() => setLarge(true)}><Video stream={stream} mirror={me} label={`${person.name}’s video`} /></button>
         : <Avatar person={person} />}
-      {entry && <i className={`mic-tag ${link === 'failed' && inCall ? 'bad' : entry.mic ? '' : 'off'}`} title={note} role="img" aria-label={`In the call, ${note}`}><Icon name={entry.mic ? 'mic' : 'micOff'} /></i>}
+      {entry && <i className={`mic-tag ${link === 'failed' && inCall ? 'bad' : entry.mic ? '' : 'off'}`} title={health ? `${note} (${health})` : note} role="img" aria-label={`In the call, ${note}`}><Icon name={entry.mic ? 'mic' : 'micOff'} /></i>}
       {large && live && <Modal title={person.name} onClose={() => setLarge(false)}><div className="big-video"><Video stream={stream} mirror={me} label={`${person.name}’s video`} /></div></Modal>}
     </span>
   );
