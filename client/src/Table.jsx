@@ -3,7 +3,7 @@ import { AnimatePresence, motion } from 'motion/react'; // ADDED
 import { Card, CardBack, CardFace, cardName, sortHand, Suit, SUIT_NAMES } from './Card.jsx';
 import { CentreDeck, CountUp, DealLayer, FlipCard, useDeal } from './motion.jsx'; // ADDED (CHANGED: + CentreDeck)
 import { celebrate } from './celebrate.js'; // ADDED
-import { IconButton, Modal, PrefButtons, toggleFullscreen, useCountdown } from './ui.jsx';
+import { IconButton, Modal, PrefButtons, Segmented, toggleFullscreen, useCountdown } from './ui.jsx'; // CHANGED: + Segmented
 import { CallBar, Face } from './CallUi.jsx';
 import { ChatPanel, HistoryPanel, roundLabel, StatsPanel } from './Panels.jsx';
 import { MODES, Rules } from './rules.jsx';
@@ -119,7 +119,7 @@ function Player({ club, person, place, seat, game: g, seconds, reactions, count 
           {seat === g.dealer && <em>Dealer</em>}{seat === g.caller && <em>Caller</em>}
         </span>
       </div>
-      {reactions.filter((r) => r.seat === seat).map((r) => <span key={r.key} className="bubble">{r.emoji}</span>)}
+      {reactions.filter((r) => r.seat === seat).map((r) => <span key={r.key} className="bubble">{r.emoji}</span>/* CHANGED (CSS): shown in a small leather chip */)}
     </div>
   );
 }
@@ -291,19 +291,23 @@ export default function Table({ club }) {
       </header>
 
       <div className="felt-wrap">
+        {/* CHANGED: the felt sits inside a padded leather rail and a walnut rim */}
+        <div className="rim"><div className="rail">
         <div className="felt">
           <div className="trump">
             {/* CHANGED: in Hidden Trump the face-down card turns over in 3D when the trump is revealed */}
             {hiddenFlip
               ? <FlipCard faceUp={g.revealed} front={<div className="card suit-card trump-card">{g.trump && <Suit s={g.trump} />}</div>} back={g.indicator ? <Card card={g.indicator} className="trump-card" /> : <CardBack />} />
               : g.indicator ? <Card card={g.indicator} className="trump-card" /> : g.hiddenCard ? <CardBack /> : g.trump ? <Suit s={g.trump} /> : <span className="none">?</span>}
-            <span>{g.indicator ? 'Your hidden trump' : g.hiddenCard ? 'Hidden trump' : g.trump ? `${SUIT_NAMES[g.trump]} trump` : 'Trump'}</span>
+            {/* CHANGED: printed on the felt, e.g. "Hearts are trump" */}
+            <span>{g.indicator ? 'Your hidden trump' : g.hiddenCard ? 'Trump is hidden' : g.trump ? `${SUIT_NAMES[g.trump]} are trump` : 'Trump not chosen yet'}</span>
           </div>
           {seats.map((p, i) => <Player key={i} club={club} person={p} place={placeOf(i)} seat={i} game={g} seconds={seconds} reactions={reactions} count={g.counts[i] - deal.pendingCount(i)} />)}{/* CHANGED: + count */}
           <CallBar club={club} />
           <CentreDeck run={deal.run} phase={g.phase} />{/* ADDED: the deck in the middle while dealing and while trump is chosen */}
           <div className="center" ref={centerRef}>
-            {g.usesPiles && g.pile > 0 && <div className="pile"><CardBack /><b>{g.pile}</b><span>in the pile</span></div>}
+            {/* CHANGED: a small neat stack of backs with printed text, e.g. "3 in the pile" */}
+            {g.usesPiles && g.pile > 0 && <div className="pile" style={{ '--layers': Math.min(g.pile, 6) }}><CardBack /><span>{g.pile} in the pile</span></div>}
             <div className="trick">
               {/* CHANGED: Motion handles cards arriving (your own glide from your hand via layoutId, others come from
                   their seat) and leaving (AnimatePresence slides them to the winner or the pile). A small hop on
@@ -332,6 +336,7 @@ export default function Table({ club }) {
             <div className="trump-pick">{['S', 'H', 'C', 'D'].map((s) => <button key={s} aria-label={SUIT_NAMES[s]} onClick={() => send('game:trump', { choice: s })}><Suit s={s} /></button>)}</div>
           )}
         </div>
+        </div></div>{/* CHANGED: closes .rail and .rim */}
         {seat !== null ? <Hand state={state} send={send} deal={deal} /> : <p className="spectating">You are watching. Players’ cards stay private.</p>}
         {g.phase === 'done' && (resultHidden
           ? <button className="primary show-result" onClick={() => setResultHidden(false)}>Show result</button>
@@ -363,6 +368,8 @@ export default function Table({ club }) {
             <input type="checkbox" checked={prefs.confirm} onChange={(e) => setPref('confirm', e.target.checked)} />
             <span><b>Confirm each card</b>Tap once to pick, tap again to play.</span>
           </label>
+          {/* ADDED: personal table felt colour, saved with the other preferences */}
+          <div className="setting-line"><b id="felt-label">Table felt</b><Segmented label="Table felt" value={prefs.felt} options={[['green', 'Green'], ['blue', 'Blue'], ['burgundy', 'Burgundy']]} onChange={(v) => setPref('felt', v)} /></div>
           <div className="row"><PrefButtons /><IconButton icon="full" label="Full screen" onClick={() => toggleFullscreen() === null && toast('This browser does not support full screen')} /></div>
           <div className="row"><button onClick={() => setModal('rules')}>Rules</button><button className="danger" onClick={() => setModal('leave')}>Leave table</button></div>
         </Modal>

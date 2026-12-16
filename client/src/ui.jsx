@@ -63,7 +63,8 @@ export const Logo = ({ small }) => (
 const HUES = ['#2f6f8f', '#8a4f2d', '#6b4a86', '#35724a', '#8c3b4a', '#55673a', '#3f5795', '#7d6424'];
 export const Avatar = ({ person }) => {
   const hue = HUES[[...person.id].reduce((a, c) => a + c.charCodeAt(0), 0) % HUES.length];
-  return <span className="avatar" style={{ background: hue }}>{person.bot ? '♜' : Array.from(person.name)[0].toUpperCase()}</span>;
+  // CHANGED: a dark disc with an engraved initial inside a brass ring (CSS); the colour is now only a faint tint
+  return <span className="avatar" style={{ '--hue': hue }}>{person.bot ? '♜' : Array.from(person.name)[0].toUpperCase()}</span>;
 };
 
 /** Returns null when the browser has no full-screen support (iPhone Safari). */

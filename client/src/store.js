@@ -9,13 +9,14 @@ export const storage = {
 
 const touch = window.matchMedia?.('(pointer: coarse)').matches;
 const load = () => {
-  const defaults = { theme: 'dark', sound: true, confirm: !!touch };
+  const defaults = { theme: 'dark', sound: true, confirm: !!touch, felt: 'green' }; // CHANGED: + felt
   try { return { ...defaults, ...JSON.parse(storage.get('cpc-prefs') || '{}') }; } catch { return defaults; }
 };
 
 let prefs = load();
 const listeners = new Set();
-const apply = () => { document.documentElement.dataset.theme = prefs.theme; };
+// CHANGED: also applies the table felt colour (green, blue or burgundy)
+const apply = () => { document.documentElement.dataset.theme = prefs.theme; document.documentElement.dataset.felt = prefs.felt; };
 apply();
 
 export const getPrefs = () => prefs;
