@@ -1,4 +1,27 @@
 {
-  "source": "No recorded sounds yet. Run scripts/import-sounds.mjs on Kenney's Casino Audio pack (CC0) to add them; until then the game uses soft synthesized stand-ins.",
-  "banks": {}
+  "source": "Kenney Casino Audio (https://kenney.nl/assets/casino-audio), CC0 1.0",
+  "banks": {
+    "shuffle": [
+      "shuffle-1"
+    ],
+    "deal": [
+      "deal-1",
+      "deal-2",
+      "deal-3",
+      "deal-4",
+      "deal-5",
+      "deal-6"
+    ],
+    "place": [
+      "place-1",
+      "place-2",
+      "place-3",
+      "place-4"
+    ],
+    "sweep": [
+      "sweep-1",
+      "sweep-2",
+      "sweep-3"
+    ]
+  }
 }
