@@ -44,37 +44,48 @@ function useCelebrations(state) {
 // ADDED: hand layout in JavaScript (it used to be CSS), so Motion can spring each card to its spot.
 const SPRING = { type: 'spring', stiffness: 520, damping: 32, mass: 0.8 };
 
-/** Width of the hand area and of one card, kept up to date when the window changes size. */
-function useHandSize(ref, count) {
-  const [size, setSize] = useState({ width: 0, card: 0 });
+/** CHANGED: width of the hand area and the card width the CSS asks for (read from a hidden probe). */
+function useHandSize(ref) {
+  const [size, setSize] = useState({ width: 0, pref: 0 });
   useLayoutEffect(() => {
     const el = ref.current;
     if (!el) return undefined;
     const measure = () => {
-      const card = el.querySelector('.in-hand')?.offsetWidth || 0;
-      setSize((s) => (s.width === el.clientWidth && (!card || s.card === card) ? s : { width: el.clientWidth, card: card || s.card }));
+      const pref = el.querySelector('.hand-probe')?.offsetWidth || 0;
+      setSize((s) => (s.width === el.clientWidth && s.pref === pref ? s : { width: el.clientWidth, pref }));
     };
     measure();
     const watcher = new ResizeObserver(measure);
     watcher.observe(el);
     return () => watcher.disconnect();
-  }, [ref, count]);
+  }, [ref]);
   return size;
 }
 
-/** Where card i of n sits in the fan. The picked card lifts and the others lean away from it. */
-function fanSpot(i, n, picked, { width, card: w }) {
-  const step = Math.max(0, Math.min(w * 0.68, (width - w - 16) / Math.max(n - 1, 1)));
-  const off = i - (n - 1) / 2;
-  let x = off * step;
-  let y = off * off * 0.3;
-  if (picked >= 0 && i !== picked) {
-    const d = i - picked;
-    x += Math.sign(d) * w * 0.2 * Math.max(0, 1 - (Math.abs(d) - 1) * 0.3);
-  }
-  if (i === picked) y = -22;
-  return { x, y, rotate: off * 1.3 };
+// CHANGED: replaces the fan. One straight row: equal spacing, centred, a slightly wider gap between suits,
+// overlapping only as much as needed to fit. Each card always shows at least INDEX of its width, enough for
+// the rank and suit in its top-left corner; if even that does not fit, the cards get smaller instead.
+const INDEX = 0.2; // share of a card's width that stays visible (the corner index is about 13%)
+const SUIT_GAP = 0.12; // extra space between suit groups, as a share of card width
+const SPACE = 6; // gap between cards when there is room for them side by side
+function handRow(cards, { width, pref }) {
+  const n = cards.length;
+  const room = Math.max(0, width - 16);
+  const breaks = cards.map((c, i) => (i > 0 && c.s !== cards[i - 1].s ? 1 : 0));
+  const groups = breaks.reduce((t, b) => t + b, 0);
+  const tightest = 1 + (n - 1) * INDEX + groups * SUIT_GAP; // row width in card widths at minimum spacing
+  const w = Math.max(24, Math.min(pref || 70, room / tightest));
+  const step = n > 1 ? Math.max(w * INDEX, Math.min(w + SPACE, (room - w - groups * w * SUIT_GAP) / (n - 1))) : 0;
+  const total = w + (n - 1) * step + groups * w * SUIT_GAP;
+  let x = -total / 2 + w / 2;
+  const xs = cards.map((c, i) => {
+    if (i > 0) x += step + breaks[i] * w * SUIT_GAP;
+    return x;
+  });
+  return { w, xs };
 }
+const RAISE = -9; // playable cards sit this much higher
+const PICK = -26; // a picked card lifts straight up this far
 
 // ADDED: entry for other players' cards, from the direction of their seat (replaces the CSS `fly` keyframe).
 const entryFrom = (place) => {
@@ -119,8 +130,10 @@ function Hand({ state, send, deal }) { // CHANGED: + deal
   const [picked, setPicked] = useState(null);
   const busy = useRef(false);
   const handRef = useRef(null); // ADDED
-  const cards = sortHand(g.hand.filter((c) => !deal.pendingIds.has(c.id))); // CHANGED: cards still in the air are not shown yet
-  const size = useHandSize(handRef, cards.length); // ADDED
+  // CHANGED: cards still in the air are not shown yet; the order puts a known trump first (handOrder.js)
+  const cards = sortHand(g.hand.filter((c) => !deal.pendingIds.has(c.id)), g.trump);
+  const size = useHandSize(handRef); // ADDED
+  const row = handRow(cards, size); // ADDED
   // CHANGED: nothing can be chosen or played until the deal animation has finished
   const hiding = !deal.dealing && g.phase === 'trump' && g.turn === state.seat && state.settings.mode === 'hidden';
   const myTurn = !deal.dealing && g.phase === 'play' && g.turn === state.seat;
@@ -146,19 +159,21 @@ function Hand({ state, send, deal }) { // CHANGED: + deal
         {g.canReveal && !deal.dealing && <button onClick={() => send('game:reveal')}>{g.caller === state.seat ? 'Show the trump' : 'Ask to see trump'}</button>}
         {g.canRedeal && !deal.dealing && <button onClick={() => send('game:redeal')}>Ask for a redeal</button>}
       </div>
-      <div className="hand" ref={handRef} style={{ '--n': cards.length }}>
+      <div className="hand" ref={handRef} style={{ '--n': cards.length, '--card-w': `${row.w}px` }}>{/* CHANGED: + --card-w */}
+        <span className="hand-probe" aria-hidden="true" />{/* ADDED: measures the card width the CSS wants */}
         {cards.map((c, i) => {
           const look = playable(c) ? 'legal' : myTurn ? 'illegal' : '';
-          // CHANGED: Motion places each card (spring lift when picked, neighbours lean aside). layoutId lets the
-          // card glide from here to its spot on the felt when it is played. A freshly dealt card starts where
+          const isTrump = !!g.trump && c.s === g.trump; // ADDED: gold outline only when I know the trump
+          // CHANGED: a straight row (handRow). Playable cards sit slightly raised, a picked card lifts straight
+          // up. layoutId lets the card glide from here to the felt when played. A freshly dealt card starts where
           // the dealt card landed, in the middle of the hand, and springs into its place.
-          const spot = fanSpot(i, cards.length, cards.findIndex((x) => x.id === picked), size);
+          const spot = { x: row.xs[i], y: picked === c.id ? PICK : look === 'legal' ? RAISE : 0, rotate: 0 };
           return (
-            <motion.button key={c.id} layoutId={c.id} type="button" aria-label={cardName(c)} aria-disabled={look === 'illegal'} aria-pressed={picked === c.id}
-              className={`card in-hand ${look} ${picked === c.id ? 'picked' : ''}`}
+            <motion.button key={c.id} layoutId={c.id} type="button" aria-label={`${cardName(c)}${isTrump ? ', trump' : ''}`} aria-disabled={look === 'illegal'} aria-pressed={picked === c.id}
+              className={`card in-hand ${look} ${picked === c.id ? 'picked' : ''} ${isTrump ? 'trump-card' : ''}`}
               initial={deal.dealtIds.has(c.id) ? { x: 0, y: 0, rotate: 0 } : false}
               animate={spot}
-              whileHover={look === 'legal' && picked !== c.id ? { y: spot.y - 10 } : undefined}
+              whileHover={look === 'legal' && picked !== c.id ? { y: RAISE - 7 } : undefined}
               transition={{ ...SPRING, layout: FLIGHT }}
               onClick={() => tap(c)}>
               <CardFace card={c} />
@@ -257,6 +272,9 @@ export default function Table({ club }) {
     const r = target.getBoundingClientRect();
     return { x: r.left + r.width / 2 - middle.left, y: r.top + r.height / 2 - middle.top };
   };
+  // ADDED: the gold outline means "this card is a trump": only when I know the trump suit, and not for a
+  // trump-suit card played before the Hidden Trump reveal (it had no trump power: live is false).
+  const trumpClass = (p) => (g.trump && p.card && p.card.s === g.trump && p.live ? 'trump-card' : '');
   const hiddenFlip = settings.mode === 'hidden' && (g.hiddenCard || (g.revealed && g.trump && g.phase !== 'trump')); // ADDED
 
   return (
@@ -277,8 +295,8 @@ export default function Table({ club }) {
           <div className="trump">
             {/* CHANGED: in Hidden Trump the face-down card turns over in 3D when the trump is revealed */}
             {hiddenFlip
-              ? <FlipCard faceUp={g.revealed} front={<div className="card suit-card">{g.trump && <Suit s={g.trump} />}</div>} back={g.indicator ? <Card card={g.indicator} /> : <CardBack />} />
-              : g.indicator ? <Card card={g.indicator} /> : g.hiddenCard ? <CardBack /> : g.trump ? <Suit s={g.trump} /> : <span className="none">?</span>}
+              ? <FlipCard faceUp={g.revealed} front={<div className="card suit-card trump-card">{g.trump && <Suit s={g.trump} />}</div>} back={g.indicator ? <Card card={g.indicator} className="trump-card" /> : <CardBack />} />
+              : g.indicator ? <Card card={g.indicator} className="trump-card" /> : g.hiddenCard ? <CardBack /> : g.trump ? <Suit s={g.trump} /> : <span className="none">?</span>}
             <span>{g.indicator ? 'Your hidden trump' : g.hiddenCard ? 'Hidden trump' : g.trump ? `${SUIT_NAMES[g.trump]} trump` : 'Trump'}</span>
           </div>
           {seats.map((p, i) => <Player key={i} club={club} person={p} place={placeOf(i)} seat={i} game={g} seconds={seconds} reactions={reactions} count={g.counts[i] - deal.pendingCount(i)} />)}{/* CHANGED: + count */}
@@ -301,7 +319,7 @@ export default function Table({ club }) {
                       initial={mineCard ? false : entryFrom(placeOf(p.seat))} animate={{ x: 0, y: 0, opacity: 1, rotate: 0, scale: 1 }} exit="sweep"
                       transition={{ ...FLIGHT, layout: FLIGHT }}>
                       <motion.div {...(hop ? { initial: { y: 0 }, animate: { y: [0, -26, 0] }, transition: FLIGHT } : {})}>
-                        <Card card={p.card} />
+                        <Card card={p.card} className={trumpClass(p)} />{/* CHANGED: + trump outline */}
                       </motion.div>
                     </motion.div>
                   );
@@ -332,7 +350,7 @@ export default function Table({ club }) {
           <div className="last-trick">
             {g.lastTrick.plays.map((p) => (
               <figure key={p.seat} className={p.seat === g.lastTrick.winner ? 'won' : ''}>
-                <Card card={p.card} /><figcaption>{seats[p.seat].name}{p.seat === g.lastTrick.winner && ' won'}</figcaption>
+                <Card card={p.card} className={trumpClass(p)} /><figcaption>{/* CHANGED: + trump outline */}{seats[p.seat].name}{p.seat === g.lastTrick.winner && ' won'}</figcaption>
               </figure>
             ))}
           </div>
