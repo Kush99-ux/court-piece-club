@@ -1,0 +1,133 @@
+// ADDED: whole file. Card animations built on Motion (https://motion.dev). Only transform and opacity
+// are animated, so the browser can run them on the graphics card and they stay smooth on phones.
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { animate, motion, useAnimate, useMotionValue, useReducedMotion, useTransform } from 'motion/react';
+import { CardBack, CardFace } from './Card.jsx';
+
+/**
+ * Follows the server's deal clock. Card i leaves the dealer at t0 + i * cardMs and lands flightMs later,
+ * the same timing the server waits for. Returns how many cards of the latest deal have landed.
+ * A player who joins mid-deal sees the cards already dealt straight away and watches the rest.
+ */
+export function useDeal(state) {
+  const g = state.game;
+  const deal = g?.deal;
+  const key = deal ? `${g.round}:${deal.id}` : null;
+  const runRef = useRef(null);
+  if (key && runRef.current?.key !== key) {
+    const { left = 0, cardMs = 0, flightMs = 0 } = state.dealClock ?? {};
+    const n = deal.cards.length;
+    const total = n * cardMs + flightMs;
+    // t0 = when the first card left the dealer, in this device's clock. -Infinity: already finished.
+    runRef.current = { key, n, cardMs, flightMs, from: deal.from, t0: left > 0 ? state.receivedAt - (total - left) : -Infinity };
+  }
+  const run = key ? runRef.current : null;
+  const [now, setNow] = useState(Date.now);
+
+  let landed = 0;
+  if (run) {
+    if (run.t0 === -Infinity) landed = run.n;
+    else if (!run.cardMs) landed = now >= run.t0 + run.flightMs ? run.n : 0;
+    else landed = Math.min(run.n, Math.max(0, Math.floor((now - run.t0 - run.flightMs) / run.cardMs) + 1));
+  }
+
+  useEffect(() => {
+    if (!run || landed >= run.n) return undefined;
+    const next = run.t0 + landed * run.cardMs + run.flightMs; // when the next card lands
+    const t = setTimeout(() => setNow(Date.now()), Math.max(0, next - Date.now()) + 5);
+    return () => clearTimeout(t);
+  }, [run, landed]);
+
+  const pending = run ? deal.cards.slice(landed) : [];
+  return {
+    run,
+    animated: !!run && run.t0 !== -Infinity,
+    dealing: !!run && landed < run.n,
+    // cards still in the air: not yet in a hand or a card count
+    pendingCount: (seat) => pending.filter((d) => d.seat === seat).length,
+    pendingIds: new Set(pending.filter((d) => d.card).map((d) => d.card.id)),
+    dealtIds: new Set(run && run.t0 !== -Infinity ? deal.cards.filter((d) => d.card).map((d) => d.card.id) : []),
+  };
+}
+
+const centre = (el) => {
+  const r = el.getBoundingClientRect();
+  return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+};
+
+/**
+ * The cards flying from the dealer to each player, one at a time, in the server's order. Your own cards
+ * turn face up on the way to your hand; other players get face-down backs. Mount with key={run.key}.
+ */
+export function DealLayer({ run, cards, me }) {
+  const [start] = useState(Date.now);
+  const [spots, setSpots] = useState(null);
+  useLayoutEffect(() => {
+    const seatEl = (s) => document.querySelector(`[data-seat="${s}"]`);
+    const hand = document.querySelector('.hand');
+    const from = seatEl(run.from);
+    if (!from) return;
+    const to = [0, 1, 2, 3].map((s) => {
+      const el = s === me && hand ? hand : seatEl(s);
+      return el ? centre(el) : centre(from);
+    });
+    setSpots({ from: centre(from), to });
+  }, [run, me]);
+  if (!spots || run.t0 === -Infinity) return null;
+
+  const now = Date.now();
+  return (
+    <div className="deal-layer" aria-hidden="true">
+      {cards.map((d, i) => {
+        const leave = run.t0 + i * run.cardMs;
+        if (leave + run.flightMs <= now) return null; // landed already
+        const to = spots.to[d.seat];
+        const mine = !!d.card;
+        const timing = { delay: Math.max(0, leave - start) / 1000, duration: run.flightMs / 1000, ease: [0.2, 0.75, 0.3, 1] };
+        return (
+          <motion.div key={i} className="deal-card" style={{ left: spots.from.x, top: spots.from.y }}
+            initial={{ x: 0, y: 0, opacity: 0, scale: 0.5, rotate: (i % 5) * 9 - 18 }}
+            animate={{ x: to.x - spots.from.x, y: to.y - spots.from.y, opacity: 1, scale: mine ? 1 : 0.55, rotate: 0 }}
+            transition={{ ...timing, opacity: { ...timing, duration: Math.min(0.12, timing.duration) } }}>
+            {mine
+              ? <FlipCard faceUp front={<div className="card"><CardFace card={d.card} /></div>} back={<CardBack />} initialFaceUp={false} transition={timing} />
+              : <CardBack />}
+          </motion.div>
+        );
+      })}
+    </div>
+  );
+}
+
+/** A card with two sides that turns over in 3D when faceUp changes (rotateY is a transform). */
+export function FlipCard({ faceUp, front, back, initialFaceUp, transition, className = '' }) {
+  return (
+    <div className={`flip ${className}`}>
+      <motion.div className="flip-inner"
+        initial={{ rotateY: (initialFaceUp ?? faceUp) ? 0 : 180 }}
+        animate={{ rotateY: faceUp ? 0 : 180 }}
+        transition={transition ?? { duration: 0.65, ease: [0.3, 0.7, 0.3, 1] }}>
+        <div className="flip-face">{front}</div>
+        <div className="flip-face flip-back">{back}</div>
+      </motion.div>
+    </div>
+  );
+}
+
+/** A number that counts up (or down) to its new value and gives a short pulse when it changes. */
+export function CountUp({ value, as = 'b', className = '' }) {
+  const reduce = useReducedMotion();
+  const shown = useMotionValue(value);
+  const rounded = useTransform(shown, (v) => Math.round(v));
+  const [scope, animateScope] = useAnimate();
+  const first = useRef(true);
+  useEffect(() => {
+    if (first.current) { first.current = false; return undefined; }
+    if (reduce) { shown.set(value); return undefined; }
+    const counting = animate(shown, value, { duration: 0.6, ease: 'easeOut' });
+    animateScope(scope.current, { scale: [1, 1.3, 1] }, { duration: 0.45, ease: 'easeOut' });
+    return () => counting.stop();
+  }, [value]); // eslint-disable-line react-hooks/exhaustive-deps
+  const Tag = motion[as];
+  return <Tag ref={scope} className={`count ${className}`}>{rounded}</Tag>;
+}

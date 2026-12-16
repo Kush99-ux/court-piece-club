@@ -203,17 +203,15 @@ video { display: block; width: 100%; height: 100%; object-fit: cover; } video.mi
 .trump > .suit.red { color: #c5202f; }
 .trump > span:last-child { max-width: 80px; line-height: 1.2; font-size: 15px; }
 .center { position: absolute; left: 50%; top: 46%; width: 0; height: 0; z-index: 2; }
-.played { position: absolute; left: calc(var(--card-w) / -2); top: calc(var(--card-w) * -.7); transform: translate(var(--x), var(--y)) rotate(var(--r)); animation: fly .34s cubic-bezier(.2, .8, .3, 1); }
+/* CHANGED: the resting spot uses the separate `translate` and `rotate` properties, so Motion's own transform
+   (arrive, glide, sweep) adds on top instead of replacing it. The CSS `fly` keyframe is gone: Motion does it. */
+.played { position: absolute; left: calc(var(--card-w) / -2); top: calc(var(--card-w) * -.7); translate: var(--x) var(--y); rotate: var(--r); }
 .played.winner { z-index: 2; } .played.winner .card { box-shadow: 0 0 0 3px var(--gold), 0 4px 14px #0008; }
-.from-bottom { --x: 0px; --y: calc(var(--card-w) * .62); --r: 2deg; --fx: 0px; --fy: 40vh; }
-.from-top { --x: 0px; --y: calc(var(--card-w) * -.62); --r: -3deg; --fx: 0px; --fy: -30vh; }
-.from-left { --x: calc(var(--card-w) * -.88); --y: 0px; --r: -6deg; --fx: -34vw; --fy: 0px; }
-.from-right { --x: calc(var(--card-w) * .88); --y: 0px; --r: 5deg; --fx: 34vw; --fy: 0px; }
-@keyframes fly { from { transform: translate(var(--fx), var(--fy)) rotate(-14deg) scale(1.1); opacity: .3; } }
-.sweep { animation: sweep .55s 1.2s ease-in forwards; }
-.to-bottom { --tx: 0px; --ty: 34vh; } .to-top { --tx: 0px; --ty: -30vh; } .to-left { --tx: -32vw; --ty: 0px; } .to-right { --tx: 32vw; --ty: 0px; }
-.to-pile { --tx: calc(var(--card-w) * 2.3); --ty: calc(var(--card-w) * -1); }
-@keyframes sweep { to { transform: translate(var(--tx), var(--ty)) scale(.25); opacity: 0; } }
+/* CHANGED: removed --fx/--fy, @keyframes fly, .sweep, .to-* and @keyframes sweep (Motion does these now) */
+.from-bottom { --x: 0px; --y: calc(var(--card-w) * .62); --r: 2deg; }
+.from-top { --x: 0px; --y: calc(var(--card-w) * -.62); --r: -3deg; }
+.from-left { --x: calc(var(--card-w) * -.88); --y: 0px; --r: -6deg; }
+.from-right { --x: calc(var(--card-w) * .88); --y: 0px; --r: 5deg; }
 .pile { position: absolute; left: calc(var(--card-w) * 1.75); top: calc(var(--card-w) * -1.75); --card-w: 44px; display: grid; grid-template-columns: auto auto; column-gap: 8px; align-items: center; white-space: nowrap; line-height: 1.1; }
 .pile .card { grid-row: 1 / 3; } .pile b { font-size: 22px; align-self: end; } .pile span { font-size: 13px; align-self: start; }
 .status { position: absolute; z-index: 3; left: 50%; bottom: 82px; transform: translateX(-50%); padding: 5px 16px; border-radius: 99px; background: #062920e0; font-size: 15px; white-space: nowrap; max-width: 94%; overflow: hidden; text-overflow: ellipsis; }
@@ -225,13 +223,26 @@ video { display: block; width: 100%; height: 100%; object-fit: cover; } video.mi
 .hand-action { position: absolute; z-index: 30; left: 0; right: 0; bottom: 100%; margin-bottom: 4px; display: flex; justify-content: center; flex-wrap: wrap; gap: 8px; pointer-events: none; }
 .hand-action button { pointer-events: auto; box-shadow: 0 4px 14px #0008; }
 .hand { --card-w: var(--w); --step: min(var(--w) * .68, (100cqw - var(--w) - 16px) / max(var(--n) - 1, 1)); position: relative; height: calc(var(--w) * 1.4 + 46px); }
-.in-hand { position: absolute; left: 50%; top: 22px; margin-left: calc(var(--w) / -2); transform: translate(calc(var(--off) * var(--step)), calc(var(--abs) * var(--abs) * .3px)) rotate(calc(var(--off) * 1.3deg)); transition: transform .18s, filter .18s; }
+/* CHANGED: the fan position, lift and hover are now set by Motion (see fanSpot in Table.jsx) */
+.in-hand { position: absolute; left: 50%; top: 22px; margin-left: calc(var(--w) / -2); transition: filter .18s, box-shadow .18s; will-change: transform; }
 .in-hand:hover:not(:disabled) { filter: none; }
 .in-hand.legal { box-shadow: 0 0 0 2px var(--gold), 0 3px 8px #0006; }
 .in-hand.illegal { filter: brightness(.5); cursor: not-allowed; }
 .in-hand.illegal:hover:not(:disabled) { filter: brightness(.5); }
-.in-hand.picked { transform: translate(calc(var(--off) * var(--step)), -20px) rotate(calc(var(--off) * 1.3deg)); box-shadow: 0 0 0 3px var(--gold), 0 8px 16px #0008; }
-@media (hover: hover) { .in-hand.legal:hover:not(.picked) { transform: translate(calc(var(--off) * var(--step)), -10px) rotate(calc(var(--off) * 1.3deg)); } }
+.in-hand.picked { box-shadow: 0 0 0 3px var(--gold), 0 8px 16px #0008; } /* CHANGED: lift is a Motion spring now */
+
+/* ADDED: animation helpers */
+.deal-layer { position: fixed; inset: 0; z-index: 50; pointer-events: none; overflow: hidden; }
+.deal-card { position: absolute; width: var(--card-w); margin: calc(var(--card-w) * -.7) 0 0 calc(var(--card-w) / -2); will-change: transform, opacity; }
+.deal-card .card, .flip-face > .card { width: 100%; }
+.flip { position: relative; width: var(--card-w, 70px); aspect-ratio: 5 / 7; perspective: 600px; flex: none; }
+.flip-inner { position: absolute; inset: 0; transform-style: preserve-3d; }
+.flip-face { position: absolute; inset: 0; backface-visibility: hidden; -webkit-backface-visibility: hidden; }
+.flip-back { transform: rotateY(180deg); }
+.suit-card { display: grid; place-items: center; height: 100%; box-shadow: 0 0 0 2px var(--gold); }
+.suit-card .suit { width: 62%; height: auto; color: #17201b; } .suit-card .suit.red { color: #c5202f; }
+.count { display: inline-block; }
+.confetti { position: fixed; inset: 0; width: 100%; height: 100%; z-index: 90; pointer-events: none; }
 .spectating { text-align: center; padding: 18px; color: #c9cfca; }
 .panel { display: flex; flex-direction: column; gap: 10px; min-height: 0; padding: 12px 14px; background: var(--surface); border-left: 1px solid var(--line); }
 .panel header { display: flex; justify-content: space-between; align-items: center; } .panel h2 { font-size: 22px; }
@@ -293,4 +304,5 @@ video { display: block; width: 100%; height: 100%; object-fit: cover; } video.mi
   .felt .call-bar { right: 30px; top: 6px; bottom: auto; flex-direction: row; } .felt .video-btn { --size: 52px; }
   .player.top { top: 2px; } .player.bottom { bottom: 2px; left: 24%; } .status { bottom: 6px; left: 62%; } .avatar { width: 32px; height: 32px; } .trump { top: 8px; left: 30px; flex-direction: row; } .center { top: 50%; }
 }
-@media (prefers-reduced-motion: reduce) { *, *::before { animation-duration: .01ms !important; animation-delay: 0s !important; transition: none !important; } .sweep { animation: none !important; } html { scroll-behavior: auto; } }
+/* CHANGED: removed the .sweep rule (that animation is gone). Motion follows the same setting via MotionConfig. */
+@media (prefers-reduced-motion: reduce) { *, *::before { animation-duration: .01ms !important; animation-delay: 0s !important; transition: none !important; } html { scroll-behavior: auto; } }
