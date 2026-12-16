@@ -29,6 +29,8 @@ export class Room {
     this.hostTimer = null;
     this.turnKey = null;
     this.deadline = null;
+    this.dealSeen = null; // ADDED: the deal record the current pause belongs to
+    this.dealUntil = 0; // ADDED: time when the deal animation has finished everywhere
     this.touch();
   }
 
@@ -245,8 +247,13 @@ export class Room {
     return seat;
   }
 
+  // ADDED: true while clients are still animating the latest deal.
+  get dealing() { return this.inGame && this.now() < this.dealUntil; }
+
   act(id, action) {
-    this.applyAction(this.requirePlayer(id), action);
+    const seat = this.requirePlayer(id);
+    if (this.dealing) deny('Wait for the deal to finish'); // ADDED
+    this.applyAction(seat, action);
     this.touch();
     this.sync();
   }
@@ -350,11 +357,24 @@ export class Room {
     const m = this.match;
     if (!m || m.phase === 'done') { this.turnKey = null; this.deadline = null; return; }
     const now = this.now();
+    // ADDED: a new deal starts a pause long enough for every client's deal animation.
+    if (m.deal && m.deal !== this.dealSeen) {
+      this.dealSeen = m.deal;
+      const steps = m.deal.steps.length;
+      this.dealUntil = steps ? now + steps * this.config.dealCardMs + this.config.dealFlightMs : now;
+    }
+    const start = Math.max(now, this.dealUntil); // ADDED: turns (and the turn timer) begin after the deal
     const key = [m.round, m.phase, m.trickNo, m.table.length, m.turn, m.hands[m.turn ?? 0].length].join(':');
     if (key !== this.turnKey) {
       this.turnKey = key;
-      this.turnStart = now;
-      this.deadline = m.phase !== 'trick' && this.settings.turnTimer ? now + this.settings.turnTimer * 1000 : null;
+      this.turnStart = start; // CHANGED: was now
+      this.deadline = m.phase !== 'trick' && this.settings.turnTimer ? start + this.settings.turnTimer * 1000 : null; // CHANGED: was now + ...
+    }
+    // ADDED: during the deal nobody acts. Send everyone a fresh state when it ends, then carry on as usual.
+    if (start > now) {
+      this.timer = setTimeout(() => this.sync(), start - now);
+      this.timer.unref?.();
+      return;
     }
     let due;
     if (m.phase === 'trick') due = this.turnStart + this.config.trickPauseMs;
@@ -394,7 +414,11 @@ export class Room {
       game: this.match && engine.viewFor(this.match, seat),
       call: Object.fromEntries(this.call),
       votes: this.seats.map((s) => !!s && (this.votes.has(s) || this.people.get(s).bot)),
-      timeLeft: this.deadline === null ? null : Math.max(0, this.deadline - this.now()),
+      // CHANGED: no countdown during the deal; it starts when the deal ends
+      timeLeft: this.deadline === null || this.dealing ? null : Math.max(0, this.deadline - this.now()),
+      // ADDED: deal timing, so the client's animation matches the server's pause (also used when
+      // reconnecting mid-deal: cards already dealt are shown straight away).
+      dealClock: { left: this.inGame ? Math.max(0, this.dealUntil - this.now()) : 0, cardMs: this.config.dealCardMs, flightMs: this.config.dealFlightMs },
     };
   }
 

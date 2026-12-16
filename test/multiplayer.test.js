@@ -6,7 +6,7 @@ import { botAction } from '../server/bots.js';
 import { cleanChat, cleanName } from '../server/validate.js';
 
 const FAST = {
-  trickPauseMs: 0, botDelayMs: 0, disconnectGraceMs: 60_000, eventsPerSecond: 10_000,
+  trickPauseMs: 0, botDelayMs: 0, dealCardMs: 0, dealFlightMs: 0, disconnectGraceMs: 60_000, eventsPerSecond: 10_000, // CHANGED: no deal pause in fast tests
   roomsPerMinute: 1000, joinsPerMinute: 1000, chatPerTenSeconds: 1000,
 };
 
@@ -89,6 +89,85 @@ for (const settings of [{ mode: 'single' }, { mode: 'double' }, { mode: 'hidden'
     assert.equal(ps[0].state.game.history.length, 2);
   });
 }
+
+// ADDED
+test('only the caller holds cards while trump is chosen, and everyone holds thirteen after', async (t) => {
+  const { begin } = await club(t);
+  const { ps } = await begin({ direction: 'clockwise' });
+  const { caller } = ps[0].state.game;
+  for (const p of ps) {
+    const g = p.state.game;
+    assert.equal(g.hand.length, p.state.seat === caller ? 5 : 0);
+    assert.deepEqual(g.counts, [0, 1, 2, 3].map((s) => (s === caller ? 5 : 0)));
+    assert.ok(g.deal.cards.every((d) => d.seat === caller && (d.card !== null) === (p.state.seat === caller)));
+  }
+  const cp = ps.find((p) => p.state.seat === caller);
+  await cp.ok('game:trump', { choice: 'H' });
+  await Promise.all(ps.map((p) => p.until((c) => c.state.game.phase === 'play')));
+  for (const p of ps) {
+    const g = p.state.game;
+    assert.equal(g.hand.length, 13);
+    assert.deepEqual(g.counts, [13, 13, 13, 13]);
+    const seats = g.deal.cards.map((d) => d.seat);
+    assert.deepEqual(seats.slice(0, 4), [0, 1, 2, 3].map((i) => (caller + i) % 4), 'clockwise from the caller');
+    const got = g.deal.cards.filter((d) => d.card).map((d) => d.card.id);
+    assert.equal(got.length, p.state.seat === caller ? 8 : 13, 'own cards only (the caller already had five)');
+    assert.ok(got.every((id) => g.hand.some((c) => c.id === id)));
+  }
+});
+
+// ADDED
+test('the deal pause holds back actions and the turn timer; reconnecting mid-deal gets the deal clock', async (t) => {
+  const { begin, client } = await club(t, { dealCardMs: 40, dealFlightMs: 200 }); // first deal 0.4 s, big deal 2.08 s
+  const { ps, code } = await begin({ turnTimer: 15 });
+  const cp = ps.find((p) => p.state.seat === p.state.game.caller);
+  assert.ok(cp.state.dealClock.left > 0 && cp.state.dealClock.cardMs === 40 && cp.state.dealClock.flightMs === 200);
+  assert.equal(cp.state.timeLeft, null, 'no countdown during the deal');
+  await cp.denied('game:trump', { choice: 'S' }, /deal to finish/);
+  await cp.until((c) => c.state.dealClock.left === 0);
+  assert.ok(cp.state.timeLeft > 14_000, 'the turn timer starts after the deal');
+  await cp.ok('game:trump', { choice: 'S' });
+  await cp.until((c) => c.state.game.phase === 'play');
+  await cp.denied('game:play', { cardId: cp.state.game.hand[0].id }, /deal to finish/);
+
+  const other = ps.find((p) => p !== cp);
+  other.socket.disconnect();
+  const back = await client(other.name, other.session.token);
+  await back.ok('room:join', { code });
+  await back.until((c) => c.state?.game?.phase === 'play');
+  assert.ok(back.state.dealClock.left > 0, 'a player who returns mid-deal can finish the animation');
+  assert.deepEqual(back.state.game.deal.cards.filter((d) => d.card).map((d) => d.card.id), back.state.game.hand.map((c) => c.id));
+
+  await cp.until((c) => c.state.dealClock.left === 0);
+  await cp.ok('game:play', { cardId: cp.state.game.legal[0] });
+});
+
+// ADDED
+test('bots wait for each deal animation before acting', async (t) => {
+  const pause = { dealCardMs: 20, dealFlightMs: 100 };
+  const { client } = await club(t, pause);
+  const me = await client('Solo');
+  await me.ok('room:create', { name: 'Solo' });
+  for (const seat of [1, 2, 3]) await me.ok('room:bot', { seat });
+  await me.ok('room:ready', { ready: true });
+  const seen = [];
+  me.socket.on('state', (s) => { if (s.game) seen.push({ at: Date.now(), g: s.game, left: s.dealClock.left }); });
+  await me.ok('room:start');
+  await me.until((c) => c.state?.game);
+  await playRound([me]);
+  // After each new deal, nothing else may happen until its animation has had time to finish.
+  const progress = (g) => [g.deal.id, g.phase, g.trickNo, g.table.length].join(':');
+  let deals = 0;
+  for (let i = 0; i < seen.length; i++) {
+    if (i && seen[i].g.deal.id === seen[i - 1].g.deal.id) continue;
+    deals++;
+    const { at, g, left } = seen[i];
+    assert.ok(left >= g.deal.cards.length * pause.dealCardMs, 'the pause covers every card');
+    const next = seen.slice(i + 1).find((x) => progress(x.g) !== progress(g));
+    if (next) assert.ok(next.at - at >= left - 25, `something happened ${next.at - at} ms into a ${left} ms deal`);
+  }
+  assert.ok(deals >= 2, 'the first five and the rest');
+});
 
 test('after the target is reached, a unanimous vote starts a rematch in the same room', async (t) => {
   const { begin } = await club(t);

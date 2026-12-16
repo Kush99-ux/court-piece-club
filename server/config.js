@@ -23,6 +23,11 @@ export const config = {
   disconnectGraceMs: num('DISCONNECT_GRACE_SECONDS', 30) * 1000,
   trickPauseMs: num('TRICK_PAUSE_MS', 1900),
   botDelayMs: num('BOT_DELAY_MS', 900),
+  // ADDED: deal animation pace. Cards leave the dealer DEAL_CARD_MS apart and each flight takes DEAL_FLIGHT_MS.
+  // The server waits for the whole animation before anyone (person, bot or turn timer) can act.
+  // The defaults make the big 47-card deal about 2.75 s and the caller's first five about 0.65 s.
+  dealCardMs: num('DEAL_CARD_MS', 50),
+  dealFlightMs: num('DEAL_FLIGHT_MS', 400),
   eventsPerSecond: num('RATE_EVENTS_PER_SECOND', 10, 1),
   chatPerTenSeconds: num('RATE_CHAT_PER_10_SECONDS', 8, 1),
   roomsPerMinute: num('RATE_ROOMS_PER_MINUTE', 20, 1),

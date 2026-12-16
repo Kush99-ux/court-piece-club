@@ -30,8 +30,9 @@ export function Rules() {
         <h3>The basics</h3>
         <ol>
           <li>Two teams of two. Partners sit opposite each other.</li>
-          <li>Everyone gets five cards. The trump caller, next to the dealer, picks trump from those five.</li>
-          <li>The other eight cards are dealt and the caller leads.</li>
+          {/* CHANGED: new dealing rule */}
+          <li>The trump caller, next to the dealer, gets five cards. Nobody else has cards yet. The caller picks trump from those five.</li>
+          <li>Then the rest of the deck is dealt one card at a time, in the direction of play, starting with the caller, until everyone has 13. The caller leads.</li>
           <li>Follow the suit that was led if you can. If you cannot, play any card, trump included.</li>
           <li>The highest trump wins the trick, or the highest card of the led suit if nobody trumped. Ace is high.</li>
           <li>The winner leads the next trick. Seven of the thirteen tricks win the round.</li>
@@ -47,7 +48,7 @@ export function Rules() {
       </section>
       <section>
         <h3>Hidden Trump</h3>
-        <p>The caller places one card face down, and its suit is trump. Until it is shown there is no trump. If you cannot follow suit you may ask to see it, and then you must play a trump if you have one. The caller may also show it when out of the led suit or when leading. Cards of that suit played earlier do not count as trumps.</p>
+        <p>The caller places one of their five cards face down, and its suit is trump. It counts as one of their 13. Until it is shown there is no trump. If you cannot follow suit you may ask to see it, and then you must play a trump if you have one. The caller may also show it when out of the led suit or when leading. Cards of that suit played earlier do not count as trumps.</p>
       </section>
       <section>
         <h3>Courts and dealing</h3>

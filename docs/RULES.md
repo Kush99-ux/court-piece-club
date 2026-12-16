@@ -6,7 +6,10 @@ Court Piece varies by region. The baseline here is [Pagat's description of Court
 
 - 52 cards, no jokers, ace high. Seats 1 and 3 play seats 2 and 4.
 - The first dealer is random. The next player in the direction of play is the **trump caller**.
-- Five cards each, the caller picks trump, then two more batches of four. The caller leads.
+<!-- CHANGED: new dealing rule -->
+- **Dealing:** the dealer gives the trump caller five cards, one at a time. Nobody else has cards yet. The caller picks trump from those five.
+- After trump is chosen, the rest of the deck is dealt one card at a time round the table in the direction of play, starting with the caller and skipping anyone who already has 13. Everyone ends with 13. In Hidden Trump the caller's face-down card counts as one of their 13. The caller leads.
+- The deal is animated on every screen in the real order. Nobody can act until it has finished (about 2–3 seconds for the big deal; `DEAL_CARD_MS` and `DEAL_FLIGHT_MS` set the pace).
 - Follow suit if you can; otherwise any card may be played. Highest trump wins, or highest of the led suit.
 - Seven of the thirteen tricks win the round.
 - **Next dealer:** the next player if the dealer's side won; the same dealer if the caller's side won; the dealer's partner if the caller's side made a court.
@@ -17,7 +20,7 @@ Court Piece varies by region. The baseline here is [Pagat's description of Court
 | Scoring | Courts | Points: 1 win / 3 court for the caller's side, 2 / 4 for their opponents |
 | Match ends at | No limit | 1, 3, 5, 10, 15 or 20 |
 | Seven round wins in a row | Counts as a court | No bonus |
-| Redeal when the caller's five cards are all below a Jack | Allowed | Not allowed |
+| Redeal when the caller's five cards are all below a Jack (the caller gets a fresh five) | Allowed | Not allowed |
 
 ## Single Sir
 
@@ -33,7 +36,7 @@ Each trick counts immediately and the round stops at seven. Winning the first se
 
 ## Hidden Trump
 
-- The caller places one of the first five cards face down. Until it is shown there is no trump.
+- The caller places one of their five cards face down (it counts as one of their 13). Until it is shown there is no trump.
 - A player who cannot follow suit may ask for it to be shown, and must then play a trump if they have one. The caller may show it when unable to follow suit, or when leading, under the same obligation.
 - The card returns to the caller's hand. Cards of that suit played **before** the reveal have no trump power, unless that suit was led.
 - If it is still hidden at trick 13, the caller shows and plays it.
@@ -48,3 +51,4 @@ Each trick counts immediately and the round stops at seven. Winning the first se
 - Points scoring does not use the seven-in-a-row bonus.
 - A match target is an addition for online play; traditionally people play for an agreed time.
 - Penalties for failing to follow suit are not needed, because the server refuses the card.
+- Dealing only the caller's five first, then the rest one by one, is this club's house rule. <!-- ADDED -->

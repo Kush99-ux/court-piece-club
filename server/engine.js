@@ -26,17 +26,34 @@ export function createMatch(settings = {}, { dealer = 0 } = {}) {
     history: [],
     over: false,
     winner: null,
+    dealNo: 0, // ADDED: counts deals in this match, so each deal record has its own id
+    deal: null, // ADDED: the latest deal, card by card: { id, steps: [{ seat, card }] }
   };
 }
 
 export const nextSeat = (m, seat) => (seat + (m.settings.direction === 'clockwise' ? 1 : 3)) % 4;
 
+// ADDED: starts a new deal record. Clients animate the deal from it, in this exact order.
+function newDeal(m) {
+  m.dealNo++;
+  m.deal = { id: m.dealNo, from: m.dealer, steps: [] };
+}
+
+// ADDED: one card from the top of the deck to one seat, recorded in the deal.
+function dealCard(m, seat) {
+  const card = m.deck.shift();
+  m.hands[seat].push(card);
+  m.deal.steps.push({ seat, card });
+}
+
+// CHANGED: only the trump caller gets five cards, one at a time. The others get nothing until trump is chosen.
 function dealFive(m, deck) {
   m.deck = deck;
   m.caller = nextSeat(m, m.dealer);
   m.turn = m.caller;
   m.hands = [[], [], [], []];
-  give(m, 5);
+  newDeal(m);
+  for (let i = 0; i < 5; i++) dealCard(m, m.caller);
   Object.assign(m, {
     phase: 'trump', trump: null, revealed: false, indicator: null, mustTrump: null,
     table: [], trickNo: 1, taken: [0, 0], wonBy: [0, 0, 0, 0], pile: 0,
@@ -44,10 +61,15 @@ function dealFive(m, deck) {
   });
 }
 
-function give(m, count) {
+// CHANGED: replaces give(). After trump, the rest of the deck goes out one card at a time round the table in
+// the direction of play, starting with the caller and skipping anyone who already holds 13. In Hidden Trump
+// the caller's face-down card counts as one of their 13.
+function dealRest(m) {
+  newDeal(m);
+  const held = (seat) => m.hands[seat].length + (seat === m.caller && m.indicator ? 1 : 0);
   let seat = m.caller;
-  for (let i = 0; i < 4; i++) {
-    m.hands[seat].push(...m.deck.splice(0, count));
+  while (m.deck.length) {
+    if (held(seat) < 13) dealCard(m, seat);
     seat = nextSeat(m, seat);
   }
 }
@@ -80,8 +102,7 @@ export function chooseTrump(m, seat, choice) {
     m.trump = choice;
     m.revealed = true;
   }
-  give(m, 4);
-  give(m, 4);
+  dealRest(m); // CHANGED: was two batches of four for everyone
   m.phase = 'play';
   m.turn = m.caller;
 }
@@ -291,5 +312,12 @@ export function viewFor(m, seat) {
     taken: m.taken, wonBy: m.wonBy, pile: m.pile, usesPiles: usesPiles(m.settings),
     score: m.score, streak: m.streak, stats: m.stats, history: m.history, result: m.result,
     over: m.over, winner: m.winner,
+    // ADDED: the deal order, so clients can animate it. Everyone sees which seat got each card; only the
+    // owner sees which card it was. `from` is the dealer's seat, where the cards fly from.
+    deal: m.deal && {
+      id: m.deal.id,
+      from: m.deal.from,
+      cards: m.deal.steps.map((d) => ({ seat: d.seat, card: mine && d.seat === seat ? d.card : null })),
+    },
   };
 }
