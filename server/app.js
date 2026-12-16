@@ -8,6 +8,7 @@ import { config as defaults } from './config.js';
 import { GameError } from './engine.js';
 import { Room } from './room.js';
 import { mergeSettings } from './settings.js';
+import { iceServerSource } from './turn.js'; // ADDED: STUN/TURN list, including renewed Cloudflare credentials
 import {
   cleanChat, cleanCode, cleanName, cleanSignal, isSeat, newCode, newToken, playerIdOf, RateLimiter, REACTIONS, validToken,
 } from './validate.js';
@@ -26,6 +27,7 @@ export function createApp(overrides = {}) {
     cors: config.clientOrigin.length ? { origin: config.clientOrigin } : undefined,
   });
   const rooms = new Map();
+  const ice = iceServerSource(config); // ADDED
 
   app.disable('x-powered-by');
   app.use((_req, res, next) => {
@@ -164,7 +166,7 @@ export function createApp(overrides = {}) {
       r.react(id, emoji);
     });
     const media = ({ mic, cam }) => ({ mic: mic === true, cam: cam === true });
-    on('call:join', (p) => ({ session: current().joinCall(id, media(p)), iceServers: config.iceServers }));
+    on('call:join', (p) => ({ session: current().joinCall(id, media(p)), iceServers: ice.get() })); // CHANGED: was config.iceServers
     on('call:leave', () => { current().leaveCall(id); });
     on('call:media', (p) => { current().setMedia(id, media(p)); });
     on('call:signal', ({ to, session, data }) => {
@@ -187,9 +189,10 @@ export function createApp(overrides = {}) {
 
   const close = () => new Promise((resolve) => {
     clearInterval(sweeper);
+    ice.stop(); // ADDED
     for (const r of rooms.values()) r.destroy();
     io.close(() => resolve());
   });
 
-  return { app, server, io, rooms, sweep, close, config };
+  return { app, server, io, rooms, sweep, close, config, ice }; // CHANGED: also returns ice (for tests)
 }

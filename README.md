@@ -62,7 +62,35 @@ Seated players can press **Start call** in the lobby or at the table, then switc
 
 - Sound and video travel directly between players, encrypted, and are never sent through or stored on the game server. Connecting directly means players' devices learn each other's internet addresses.
 - Browsers only allow calls on `https` addresses or `localhost`, so they do not work over a plain `http://YOUR-COMPUTER-IP` address.
-- Some networks, often mobile data, block direct connections. A TURN relay fixes this: get an address, username and password from a TURN provider and set `TURN_URLS`, `TURN_USERNAME` and `TURN_CREDENTIAL` on your host. Relayed calls pass through that provider, still encrypted.
+- Some networks, often mobile data, block direct connections. A TURN relay fixes this (see below). Relayed calls pass through that provider, still encrypted.
+
+<!-- CHANGED: the TURN instructions below are new. -->
+### Setting up a TURN relay (recommended)
+
+**Why:** the server only introduces players; sound then goes straight from one device to another. To find a route, each device asks a STUN server "what is my public address?" and the two devices try to reach each other there. Most home Wi-Fi routers allow this. Mobile data and some office or school networks (strict or "carrier-grade" NAT) do not. One strict network can still reach a relaxed one, but **two strict networks cannot reach each other**. That is why two players can each hear everyone else but not each other. A TURN server fixes it by relaying the sound between them when no direct route exists. Direct routes are still used whenever they work, so the relay only carries the calls that need it.
+
+Pick **one** option and set the values in `.env` (locally) or in your host's dashboard (Render, Railway). Never put them in the code or commit them.
+
+**Option A, Metered (fixed credentials).**
+1. Create a free account at [metered.ca](https://www.metered.ca/stun-turn) and open the TURN server section of the dashboard.
+2. Create a credential. The dashboard shows a list of URLs, a username and a password.
+3. Set `TURN_URLS` to the `turn:` and `turns:` URLs, separated by commas (no spaces needed), `TURN_USERNAME` to the username, and `TURN_CREDENTIAL` to the password.
+
+**Option B, Cloudflare (credentials renewed by the server).**
+1. In the [Cloudflare dashboard](https://dash.cloudflare.com/), open **Realtime > TURN Server** and create a TURN key.
+2. Copy the key's **ID** into `CLOUDFLARE_TURN_KEY_ID` and its **API token** into `CLOUDFLARE_TURN_API_TOKEN`.
+3. That's all. The server asks Cloudflare for credentials that last 24 hours, renews them every 12 hours, and gives them to players as they join a call. The API token never leaves the server. If Cloudflare can't be reached, the server logs a warning and calls carry on without the relay.
+
+Free allowances and prices change, so check the provider's pricing page. At the time of writing, Cloudflare's [TURN FAQ](https://developers.cloudflare.com/realtime/turn/faq/) lists a free monthly allowance, and Metered has a free plan with a monthly data cap.
+
+**Check that it works:** restart the server, join a call, open the browser console and look for the warning `No TURN relay is configured`. It should not appear any more. To force the relay as a test, see *Call health* below.
+
+### Call health (for debugging)
+
+- When running `npm run dev`, call details are logged to the browser console automatically. On the live site, open the game once with `?callDebug=1` at the end of the address (for example `https://your-site/?callDebug=1`). Use `?callDebug=0` to switch it off again.
+- In debug mode, hover a player's microphone badge to see their link, for example `connected · srflx ↔ host`. Type `callHealth()` in the console for a table of every link.
+- What the route words mean: **host** = same local network, **srflx** = direct over the internet (found with STUN), **prflx** = direct, discovered during the connection, **relay** = through the TURN server.
+- To test the relay on purpose, in Firefox open `about:config` and set `media.peerconnection.ice.relay_only` to `true`. Every link must then show `relay`. Set it back afterwards.
 
 ## How it works
 
@@ -73,6 +101,7 @@ Seated players can press **Start call** in the lobby or at the table, then switc
 | `server/app.js` | HTTP, Socket.IO events, validation, rate limits |
 | `server/bots.js` | Bots, which see only what a person in that seat would |
 | `client/src/call.js` | Voice and video connections between players |
+| `server/turn.js` | STUN and TURN server list for calls, including renewed Cloudflare credentials |
 | `client/src` | The rest of the website |
 | `starter/` | The original starter code, kept for reference and not deployed |
 

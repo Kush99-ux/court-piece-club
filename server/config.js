@@ -15,6 +15,8 @@ export const config = {
   port: num('PORT', 3000),
   clientOrigin: process.env.CLIENT_ORIGIN?.split(',').map((s) => s.trim()).filter(Boolean) ?? [],
   iceServers: iceServers.filter((s) => s.urls.length),
+  // ADDED: optional Cloudflare TURN. The server turns these into short-lived credentials (see server/turn.js).
+  cloudflareTurn: { keyId: process.env.CLOUDFLARE_TURN_KEY_ID?.trim() ?? '', apiToken: process.env.CLOUDFLARE_TURN_API_TOKEN?.trim() ?? '' },
   trustProxy: process.env.TRUST_PROXY === 'true',
   roomTtlMs: num('ROOM_TTL_MINUTES', 60, 1) * 60_000,
   maxRooms: num('MAX_ROOMS', 500, 1),
