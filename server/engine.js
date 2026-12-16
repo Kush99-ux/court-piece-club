@@ -34,9 +34,9 @@ export function createMatch(settings = {}, { dealer = 0 } = {}) {
 export const nextSeat = (m, seat) => (seat + (m.settings.direction === 'clockwise' ? 1 : 3)) % 4;
 
 // ADDED: starts a new deal record. Clients animate the deal from it, in this exact order.
-function newDeal(m) {
+function newDeal(m, kind) { // CHANGED: + kind: 'first' (the caller's five) or 'rest' (after trump)
   m.dealNo++;
-  m.deal = { id: m.dealNo, from: m.dealer, steps: [] };
+  m.deal = { id: m.dealNo, kind, from: m.dealer, steps: [] };
 }
 
 // ADDED: one card from the top of the deck to one seat, recorded in the deal.
@@ -52,7 +52,7 @@ function dealFive(m, deck) {
   m.caller = nextSeat(m, m.dealer);
   m.turn = m.caller;
   m.hands = [[], [], [], []];
-  newDeal(m);
+  newDeal(m, 'first'); // CHANGED: + kind
   for (let i = 0; i < 5; i++) dealCard(m, m.caller);
   Object.assign(m, {
     phase: 'trump', trump: null, revealed: false, indicator: null, mustTrump: null,
@@ -65,7 +65,7 @@ function dealFive(m, deck) {
 // the direction of play, starting with the caller and skipping anyone who already holds 13. In Hidden Trump
 // the caller's face-down card counts as one of their 13.
 function dealRest(m) {
-  newDeal(m);
+  newDeal(m, 'rest'); // CHANGED: + kind
   const held = (seat) => m.hands[seat].length + (seat === m.caller && m.indicator ? 1 : 0);
   let seat = m.caller;
   while (m.deck.length) {

@@ -26,4 +26,6 @@ export function setPref(key, value) {
   apply();
   listeners.forEach((l) => l());
 }
+/** ADDED: lets non-React code (the sound player) follow preference changes. */
+export const onPrefs = (listener) => { listeners.add(listener); return () => listeners.delete(listener); };
 export const usePrefs = () => useSyncExternalStore((l) => { listeners.add(l); return () => listeners.delete(l); }, getPrefs);

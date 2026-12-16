@@ -361,7 +361,8 @@ export class Room {
     if (m.deal && m.deal !== this.dealSeen) {
       this.dealSeen = m.deal;
       const steps = m.deal.steps.length;
-      this.dealUntil = steps ? now + steps * this.config.dealCardMs + this.config.dealFlightMs : now;
+      this.dealLead = steps && m.deal.kind === 'first' ? this.config.dealShuffleMs : 0; // ADDED: shuffle first
+      this.dealUntil = steps ? now + this.dealLead + steps * this.config.dealCardMs + this.config.dealFlightMs : now; // CHANGED: + lead
     }
     const start = Math.max(now, this.dealUntil); // ADDED: turns (and the turn timer) begin after the deal
     const key = [m.round, m.phase, m.trickNo, m.table.length, m.turn, m.hands[m.turn ?? 0].length].join(':');
@@ -418,7 +419,7 @@ export class Room {
       timeLeft: this.deadline === null || this.dealing ? null : Math.max(0, this.deadline - this.now()),
       // ADDED: deal timing, so the client's animation matches the server's pause (also used when
       // reconnecting mid-deal: cards already dealt are shown straight away).
-      dealClock: { left: this.inGame ? Math.max(0, this.dealUntil - this.now()) : 0, cardMs: this.config.dealCardMs, flightMs: this.config.dealFlightMs },
+      dealClock: { left: this.inGame ? Math.max(0, this.dealUntil - this.now()) : 0, cardMs: this.config.dealCardMs, flightMs: this.config.dealFlightMs, leadMs: this.dealLead ?? 0 }, // CHANGED: + leadMs (shuffle before the cards fly)
     };
   }
 

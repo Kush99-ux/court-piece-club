@@ -8,7 +8,7 @@ import { CallBar, Face } from './CallUi.jsx';
 import { ChatPanel, HistoryPanel, roundLabel, StatsPanel } from './Panels.jsx';
 import { MODES, Rules } from './rules.jsx';
 import { setPref, usePrefs } from './store.js';
-import { playSound } from './sound.js';
+import { playDeal, playSound } from './sound.js'; // CHANGED: + playDeal
 
 // Seats are numbered clockwise, so the seat after yours is on your left.
 const PLACES = ['bottom', 'left', 'top', 'right'];
@@ -20,8 +20,8 @@ function useTableSounds(state) {
     const old = before.current;
     before.current = g;
     if (!old) return;
-    if (g.table.length > old.table.length) playSound('card');
-    if (g.phase === 'trick' && old.phase !== 'trick') setTimeout(() => playSound('trick'), 700);
+    if (g.table.length > old.table.length) playSound('place'); // CHANGED: a card landing on the felt
+    if (!g.table.length && old.table.length === 4) playSound('sweep'); // CHANGED: the trick is collected (with the slide)
     if (g.revealed && !old.revealed) playSound('trump');
     if (g.phase === 'done' && old.phase !== 'done') playSound(state.seat === null || state.seat % 2 === g.result.team ? 'win' : 'lose');
     else if (g.turn === state.seat && state.seat !== null && old.turn !== g.turn) playSound('turn');
@@ -247,6 +247,8 @@ export default function Table({ club }) {
   const onTableAtStart = useRef(new Set(g.table.map((p) => `${g.round}-${g.trickNo}-${p.seat}`))); // ADDED
   useTableSounds(state);
   useCelebrations(state); // ADDED
+  // ADDED: shuffle and per-card flicks, scheduled in step with the deal animation (cancelled if it is replaced)
+  useEffect(() => (deal.animated ? playDeal(deal.run) : undefined), [deal.run?.key]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (panel === 'chat') setReadAt(chat.at(-1)?.at ?? 0); }, [panel, chat]);
   useEffect(() => { if (g.phase !== 'done') setResultHidden(false); }, [g.phase]);
 

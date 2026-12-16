@@ -6,7 +6,7 @@ import { botAction } from '../server/bots.js';
 import { cleanChat, cleanName } from '../server/validate.js';
 
 const FAST = {
-  trickPauseMs: 0, botDelayMs: 0, dealCardMs: 0, dealFlightMs: 0, disconnectGraceMs: 60_000, eventsPerSecond: 10_000, // CHANGED: no deal pause in fast tests
+  trickPauseMs: 0, botDelayMs: 0, dealCardMs: 0, dealFlightMs: 0, dealShuffleMs: 0, disconnectGraceMs: 60_000, eventsPerSecond: 10_000, // CHANGED: no deal pause in fast tests
   roomsPerMinute: 1000, joinsPerMinute: 1000, chatPerTenSeconds: 1000,
 };
 
@@ -118,16 +118,18 @@ test('only the caller holds cards while trump is chosen, and everyone holds thir
 
 // ADDED
 test('the deal pause holds back actions and the turn timer; reconnecting mid-deal gets the deal clock', async (t) => {
-  const { begin, client } = await club(t, { dealCardMs: 40, dealFlightMs: 200 }); // first deal 0.4 s, big deal 2.08 s
+  const { begin, client } = await club(t, { dealCardMs: 40, dealFlightMs: 200, dealShuffleMs: 100 }); // CHANGED: + shuffle. First deal 0.5 s, big deal 2.08 s
   const { ps, code } = await begin({ turnTimer: 15 });
   const cp = ps.find((p) => p.state.seat === p.state.game.caller);
   assert.ok(cp.state.dealClock.left > 0 && cp.state.dealClock.cardMs === 40 && cp.state.dealClock.flightMs === 200);
+  assert.equal(cp.state.dealClock.leadMs, 100, 'the first five wait for the shuffle'); // ADDED
   assert.equal(cp.state.timeLeft, null, 'no countdown during the deal');
   await cp.denied('game:trump', { choice: 'S' }, /deal to finish/);
   await cp.until((c) => c.state.dealClock.left === 0);
   assert.ok(cp.state.timeLeft > 14_000, 'the turn timer starts after the deal');
   await cp.ok('game:trump', { choice: 'S' });
   await cp.until((c) => c.state.game.phase === 'play');
+  assert.equal(cp.state.dealClock.leadMs, 0, 'no shuffle before the rest of the deal'); // ADDED
   await cp.denied('game:play', { cardId: cp.state.game.hand[0].id }, /deal to finish/);
 
   const other = ps.find((p) => p !== cp);

@@ -15,11 +15,11 @@ export function useDeal(state) {
   const key = deal ? `${g.round}:${deal.id}` : null;
   const runRef = useRef(null);
   if (key && runRef.current?.key !== key) {
-    const { left = 0, cardMs = 0, flightMs = 0 } = state.dealClock ?? {};
+    const { left = 0, cardMs = 0, flightMs = 0, leadMs = 0 } = state.dealClock ?? {}; // CHANGED: + leadMs (the shuffle)
     const n = deal.cards.length;
-    const total = n * cardMs + flightMs;
-    // t0 = when the first card left the dealer, in this device's clock. -Infinity: already finished.
-    runRef.current = { key, n, cardMs, flightMs, from: deal.from, t0: left > 0 ? state.receivedAt - (total - left) : -Infinity };
+    const total = leadMs + n * cardMs + flightMs;
+    // t0 = when the first card leaves the deck, in this device's clock (after the shuffle). -Infinity: already finished.
+    runRef.current = { key, n, cardMs, flightMs, leadMs, from: deal.from, t0: left > 0 ? state.receivedAt - (total - left) + leadMs : -Infinity };
   }
   const run = key ? runRef.current : null;
   const [now, setNow] = useState(Date.now);

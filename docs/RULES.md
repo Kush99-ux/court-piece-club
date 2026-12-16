@@ -9,7 +9,7 @@ Court Piece varies by region. The baseline here is [Pagat's description of Court
 <!-- CHANGED: new dealing rule -->
 - **Dealing:** the dealer gives the trump caller five cards, one at a time. Nobody else has cards yet. The caller picks trump from those five.
 - After trump is chosen, the rest of the deck is dealt one card at a time round the table in the direction of play, starting with the caller and skipping anyone who already has 13. Everyone ends with 13. In Hidden Trump the caller's face-down card counts as one of their 13. The caller leads.
-- The deal is animated on every screen in the real order. Nobody can act until it has finished (about 2–3 seconds for the big deal; `DEAL_CARD_MS` and `DEAL_FLIGHT_MS` set the pace).
+- The deal is animated on every screen in the real order. Nobody can act until it has finished (about 2–3 seconds for the big deal; `DEAL_CARD_MS` and `DEAL_FLIGHT_MS` set the pace). Before each round's first five the deck is shuffled for `DEAL_SHUFFLE_MS` (0.7 s). <!-- CHANGED: + shuffle -->
 - Follow suit if you can; otherwise any card may be played. Highest trump wins, or highest of the led suit.
 - Seven of the thirteen tricks win the round.
 - **Next dealer:** the next player if the dealer's side won; the same dealer if the caller's side won; the dealer's partner if the caller's side made a court.
