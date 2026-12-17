@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { Avatar, IconButton, Icon, Modal } from './ui.jsx';
+import { setPref, usePrefs } from './store.js'; // ADDED
+import { keyFrom } from './pushToTalk.js'; // ADDED
 
 export const useCall = (call) => useSyncExternalStore(call.subscribe, call.getSnapshot);
 
@@ -51,6 +53,86 @@ export function CallWatchers({ club }) {
   );
 }
 
+const HOLD = 180; // ADDED: a press longer than this is "hold to talk"; a shorter one is a click, which mutes
+
+/** ADDED: the key button in the push-to-talk menu. Click it, then press the key to use. */
+function KeyPicker({ call, value }) {
+  const [picking, setPicking] = useState(false);
+  const [refused, setRefused] = useState(false);
+  useEffect(() => {
+    if (!picking) return undefined;
+    call.pickingKey = true; // the old key must not talk meanwhile
+    const down = (e) => {
+      e.preventDefault();
+      e.stopPropagation(); // Escape cancels this, and must not close the whole menu
+      if (e.code === 'Escape') return setPicking(false);
+      const key = keyFrom(e);
+      if (!key) return setRefused(true);
+      setPref('pttKey', key);
+      // Letting go of Space must not press this button again.
+      window.addEventListener('keyup', (up) => up.preventDefault(), { capture: true, once: true });
+      return setPicking(false);
+    };
+    window.addEventListener('keydown', down, true);
+    return () => { call.pickingKey = false; window.removeEventListener('keydown', down, true); };
+  }, [picking, call]);
+  return (
+    <button type="button" className="key-cap" data-picking={picking} aria-label={picking ? 'Press the key to use, or Escape to cancel' : `Push-to-talk key: ${value.label}. Change it`} title="Change the key"
+      onClick={() => { setRefused(false); setPicking(!picking); }} onBlur={() => setPicking(false)}>
+      <span role="status">{!picking ? value.label : refused ? 'Try another key' : 'Press a key…'}</span>
+    </button>
+  );
+}
+
+/** ADDED: microphone button (click: mute or unmute) with an arrow that opens and closes the push-to-talk menu. */
+function MicControl({ call, media }) {
+  const { ptt, pttKey } = usePrefs();
+  const [open, setOpen] = useState(false);
+  const box = useRef(null);
+  const hold = useRef({});
+  useEffect(() => {
+    if (!open) return undefined;
+    const outside = (e) => { if (!box.current?.contains(e.target)) setOpen(false); };
+    const escape = (e) => { if (e.key === 'Escape') setOpen(false); };
+    document.addEventListener('pointerdown', outside);
+    document.addEventListener('keydown', escape);
+    return () => { document.removeEventListener('pointerdown', outside); document.removeEventListener('keydown', escape); };
+  }, [open]);
+  useEffect(() => () => { clearTimeout(hold.current.timer); if (hold.current.on) call.talk(false); }, [call]);
+
+  // With push to talk, pressing and holding this button talks too: phones have no key to hold.
+  const press = (e) => {
+    hold.current.on = false;
+    if (!ptt || !media.micOn || e.button !== 0) return;
+    e.currentTarget.setPointerCapture(e.pointerId);
+    hold.current.timer = setTimeout(() => { hold.current.on = true; call.talk(true); }, HOLD);
+  };
+  const release = () => { clearTimeout(hold.current.timer); if (hold.current.on) call.talk(false); };
+  const click = () => {
+    if (hold.current.on) { hold.current.on = false; return; } // the end of a hold, not a click
+    call.toggleMic();
+  };
+  return (
+    <div className="mic-split" ref={box}>
+      <IconButton icon={media.micOn ? 'mic' : 'micOff'} label={!media.micOn ? 'Turn microphone on' : ptt ? `Mute microphone. Hold ${pttKey.label} or this button to talk` : 'Mute microphone'}
+        badge={ptt && media.micOn ? 'PTT' : null} data-off={!media.micOn} data-talking={media.talking}
+        onPointerDown={press} onPointerUp={release} onPointerCancel={() => { release(); hold.current.on = false; }} onContextMenu={(e) => ptt && e.preventDefault()} onClick={click} />
+      <button type="button" className="mic-arrow" aria-label="Microphone options" title="Microphone options" aria-expanded={open} aria-controls="mic-menu" onClick={() => setOpen(!open)}><Icon name="chevron" /></button>
+      {open && (
+        <div className="mic-menu" id="mic-menu" role="group" aria-label="Microphone options">
+          <div className="ptt-row">
+            <label className="check"><input type="checkbox" checked={ptt} onChange={(e) => setPref('ptt', e.target.checked)} /><b>Push to talk</b></label>
+            <KeyPicker call={call} value={pttKey} />
+          </div>
+          <div className="ptt-help">{ptt
+            ? <>Others hear you only while you hold <span className="if-keys"><b>{pttKey.label}</b> or </span>the microphone button. A quick click on the microphone still mutes you.</>
+            : 'Others hear you only while you hold a key or the microphone button.'}</div>
+        </div>
+      )}
+    </div>
+  );
+}
+
 export function CallBar({ club }) {
   const { state, call } = club;
   const media = useCall(call);
@@ -68,7 +150,7 @@ export function CallBar({ club }) {
   }
   return (
     <div className="call-bar" role="group" aria-label="Call controls">
-      <IconButton icon={media.micOn ? 'mic' : 'micOff'} label={media.micOn ? 'Mute microphone' : 'Turn microphone on'} data-off={!media.micOn} onClick={() => call.toggleMic()} />
+      <MicControl call={call} media={media} />{/* CHANGED: the microphone button now has a push-to-talk menu */}
       <IconButton icon={media.camOn ? 'cam' : 'camOff'} label={media.camOn ? 'Turn camera off' : 'Turn camera on'} data-off={!media.camOn} disabled={media.camBusy} onClick={() => call.toggleCam()} />
       <IconButton icon="hangUp" label="Leave call" data-hangup onClick={() => call.leave()} />
     </div>

@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from 'react';
+import { DEFAULT_KEY } from './pushToTalk.js'; // ADDED
 
 /** Browser storage can be blocked entirely, so every access is guarded. */
 export const storage = {
@@ -9,7 +10,7 @@ export const storage = {
 
 const touch = window.matchMedia?.('(pointer: coarse)').matches;
 const load = () => {
-  const defaults = { theme: 'dark', sound: true, confirm: !!touch, felt: 'green', musicVolume: 50 }; // CHANGED: + felt
+  const defaults = { theme: 'dark', sound: true, confirm: !!touch, felt: 'green', musicVolume: 50, ptt: false, pttKey: DEFAULT_KEY }; // CHANGED: + felt, push to talk and its key
   try { return { ...defaults, ...JSON.parse(storage.get('cpc-prefs') || '{}') }; } catch { return defaults; }
 };
 

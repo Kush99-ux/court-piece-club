@@ -23,6 +23,7 @@ const ICONS = {
   close: 'M6 6l12 12M18 6L6 18',
   last: 'M4 8l8-3 4 11-8 3zM15 5h5v12h-3',
   swap: 'M7 4L3 8l4 4M3 8h14M17 12l4 4-4 4M21 16H7',
+  chevron: 'M6 9l6 6 6-6', // ADDED
   pencil: 'M4 20l1-4L16 5l3 3L8 19zM14 7l3 3', // ADDED
   gear: 'M4 7h8M18 7h2M4 17h2M12 17h8M15 10a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM9 20a3 3 0 1 0 0-6 3 3 0 0 0 0 6z',
 };

@@ -6,6 +6,9 @@
  * Both directions of audio and video are agreed once, and the microphone and camera are then
  * switched by swapping tracks, with no renegotiation.
  */
+import { getPrefs, onPrefs } from './store.js'; // ADDED
+import { isTalkKey } from './pushToTalk.js'; // ADDED
+
 const VIDEO = { width: { ideal: 320 }, height: { ideal: 320 }, frameRate: { ideal: 20, max: 24 }, facingMode: 'user' };
 const AUDIO = { echoCancellation: true, noiseSuppression: true, autoGainControl: true };
 
@@ -13,6 +16,8 @@ const AUDIO = { echoCancellation: true, noiseSuppression: true, autoGainControl:
 // browser never reports 'failed' (for example because an offer or answer was lost on the way).
 const CONNECT_TIMEOUT = 20_000;
 const MAX_TRIES = 3; // fast attempts before the player is told the link failed
+const TALK_TAIL = 200; // ADDED: push to talk stays open this long after letting go, so the last word is not cut off
+const ANNOUNCE_GAP = 300; // ADDED: at most this often, tell the others whether the microphone is on
 const SLOW_RETRY = 30_000; // after that, keep trying quietly in case the network changes
 
 // ADDED: call health logging. On in `npm run dev`; on the live site, open it once with ?callDebug=1
@@ -45,6 +50,11 @@ export class Call {
     this.mic = null;
     this.cam = null;
     this.camBusy = false;
+    this.muted = false; // ADDED: the player's own choice (the microphone button); it always wins over push to talk
+    this.talking = false; // ADDED: push to talk is being held
+    this.ptt = getPrefs().ptt; // ADDED
+    this.pttKey = getPrefs().pttKey; // ADDED
+    onPrefs(() => this.pushToTalkChanged()); // ADDED
     this.early = [];
     this.attempt = 0;
     this.debug = debugOn(); // ADDED
@@ -58,7 +68,8 @@ export class Call {
   publish() {
     this.snapshot = {
       status: this.status,
-      micOn: !!this.mic?.enabled,
+      micOn: !!this.mic && !this.muted, // CHANGED: was mic.enabled, which push to talk now switches too
+      talking: this.ptt && !!this.mic?.enabled, // ADDED: push to talk is held and others can hear
       camOn: !!this.cam,
       camBusy: this.camBusy,
       myVideo: this.cam ? this.myVideo : null,
@@ -83,6 +94,8 @@ export class Call {
     const mic = await this.openMic();
     if (attempt !== this.attempt) { mic?.stop(); return; }
     this.mic = mic;
+    this.applyMic(); // ADDED: with push to talk, start silent
+    this.listenForKey(); // ADDED
     if (!mic && window.isSecureContext) this.toast('You joined without a microphone, so you can only listen');
     await this.enter(attempt);
   }
@@ -113,10 +126,11 @@ export class Call {
   /** Releases the microphone, camera and every connection. */
   stop() {
     this.attempt++;
+    this.stopListeningForKey(); // ADDED
     this.closePeers();
     this.mic?.stop();
     this.cam?.stop();
-    Object.assign(this, { mic: null, cam: null, myVideo: null, camBusy: false, session: null, early: [], status: 'idle', resume: false, speaking: {} });
+    Object.assign(this, { mic: null, cam: null, myVideo: null, camBusy: false, session: null, early: [], status: 'idle', resume: false, speaking: {}, muted: false, talking: false }); // CHANGED: + muted, talking
     clearInterval(this.meter);
     this.stopWaitingForTap(); // ADDED
     this.ctx?.close().catch(() => {});
@@ -155,16 +169,85 @@ export class Call {
   }
 
   async toggleMic() {
-    if (this.mic) this.mic.enabled = !this.mic.enabled;
+    if (this.mic) { this.muted = !this.muted; this.applyMic(); } // CHANGED: remembers "muted" separately from push to talk
     else {
       const attempt = this.attempt;
       const mic = await this.openMic();
       if (!mic) return;
       if (attempt !== this.attempt || this.mic) { mic.stop(); return; }
       this.mic = mic;
+      this.muted = false; // ADDED
+      this.applyMic(); // ADDED
       this.share('audio', mic);
     }
     this.announce();
+  }
+
+  // ADDED: push to talk. The microphone is open when it is not muted and, with push to talk, only while held.
+  applyMic() { if (this.mic) this.mic.enabled = !this.muted && (!this.ptt || this.talking); }
+
+  /** Called when the push-to-talk key, or the microphone button, is pressed (true) or let go (false). */
+  talk(on) {
+    clearTimeout(this.tail);
+    if (!on) { if (this.talking) this.tail = setTimeout(() => this.setTalking(false), TALK_TAIL); return; }
+    if (!this.ptt || this.status !== 'active') return;
+    if (!this.mic || this.muted) { this.toast('Your microphone is muted. Click it to unmute'); return; }
+    this.setTalking(true);
+  }
+
+  setTalking(on) {
+    clearTimeout(this.tail);
+    if (this.talking === on) return;
+    this.talking = on;
+    this.applyMic();
+    this.publish();
+    this.announceSoon();
+  }
+
+  pushToTalkChanged() {
+    const { ptt, pttKey } = getPrefs();
+    if (ptt === this.ptt && pttKey === this.pttKey) return;
+    Object.assign(this, { ptt, pttKey, talking: false, keyHeld: false });
+    clearTimeout(this.tail);
+    this.applyMic();
+    if (this.status === 'active') this.announce(); else this.publish();
+  }
+
+  listenForKey() {
+    if (this.keys) return;
+    const down = (e) => {
+      if (!this.ptt || this.pickingKey || !isTalkKey(e, getPrefs().pttKey)) return;
+      e.preventDefault(); // so Space, for example, does not also press the focused button or scroll
+      if (e.repeat) return;
+      this.keyHeld = true;
+      this.talk(true);
+    };
+    const up = (e) => {
+      if (!this.keyHeld || e.code !== getPrefs().pttKey.code) return;
+      e.preventDefault();
+      this.keyHeld = false;
+      this.talk(false);
+    };
+    // Letting go of the key in another window is never reported, so leaving this one closes the microphone.
+    const away = () => { this.keyHeld = false; this.setTalking(false); };
+    this.keys = [['keydown', down], ['keyup', up], ['blur', away]];
+    for (const [type, fn] of this.keys) window.addEventListener(type, fn, type !== 'blur');
+  }
+
+  stopListeningForKey() {
+    for (const [type, fn] of this.keys ?? []) window.removeEventListener(type, fn, type !== 'blur');
+    this.keys = null;
+    this.keyHeld = false;
+    clearTimeout(this.tail);
+    clearTimeout(this.saying);
+  }
+
+  /** Quick taps of the key are grouped, so they cannot flood the server. The last one is always sent. */
+  announceSoon() {
+    clearTimeout(this.saying);
+    const wait = (this.saidAt ?? 0) + ANNOUNCE_GAP - Date.now();
+    const say = () => { if (this.status === 'active') this.announce(); };
+    if (wait <= 0) say(); else this.saying = setTimeout(say, wait);
   }
 
   async toggleCam() {
@@ -201,6 +284,7 @@ export class Call {
 
   announce() {
     this.publish();
+    this.saidAt = Date.now(); // ADDED
     if (this.status === 'active') this.request('call:media', { mic: !!this.mic?.enabled, cam: !!this.cam });
   }
 
