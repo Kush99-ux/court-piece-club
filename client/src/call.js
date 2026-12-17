@@ -1,5 +1,5 @@
 /**
- * Voice and video between the players at one table. Each pair of players has a direct WebRTC
+ * Voice and video between the people at one table (CHANGED: players and spectators). Each pair has a direct WebRTC
  * connection; the game server only passes along the messages that set it up.
  *
  * For each pair, the player with the lower id always makes the offers, so offers never collide.
@@ -211,7 +211,7 @@ export class Call {
     this.state = state;
     if (this.status !== 'active') return;
     if (state.call[state.you]?.session !== this.session) {
-      // The server took us out: calls were switched off, or we left our seat.
+      // The server took us out: calls were switched off, or there was no room for us as a spectator.
       if (!state.call[state.you]) this.stop();
       return;
     }
@@ -388,7 +388,7 @@ export class Call {
   // ---- call health (debugging) --------------------------------------------------------------
   // ADDED: this whole section.
 
-  nameOf(id) { return this.state?.seats.find((s) => s?.id === id)?.name ?? 'A player'; }
+  nameOf(id) { return [...(this.state?.seats ?? []), ...(this.state?.spectators ?? [])].find((s) => s?.id === id)?.name ?? 'A player'; } // CHANGED: + spectators
 
   log(id, ...what) { if (this.debug) console.info(`[call] ${this.nameOf(id)}:`, ...what); }
 

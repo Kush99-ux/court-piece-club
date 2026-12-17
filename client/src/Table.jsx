@@ -3,8 +3,8 @@ import { AnimatePresence, motion } from 'motion/react'; // ADDED
 import { Card, CardBack, CardFace, cardName, sortHand, Suit, SUIT_NAMES } from './Card.jsx';
 import { CentreDeck, CountUp, DealLayer, FlipCard, useDeal } from './motion.jsx'; // ADDED (CHANGED: + CentreDeck)
 import { celebrate } from './celebrate.js'; // ADDED
-import { IconButton, Modal, PrefButtons, Segmented, toggleFullscreen, useCountdown } from './ui.jsx'; // CHANGED: + Segmented
-import { CallBar, Face } from './CallUi.jsx';
+import { IconButton, Modal, PrefButtons, Segmented, TeamNameForm, toggleFullscreen, useCountdown } from './ui.jsx'; // CHANGED: + Segmented
+import { CallBar, CallWatchers, Face } from './CallUi.jsx';
 import { ChatPanel, HistoryPanel, roundLabel, StatsPanel } from './Panels.jsx';
 import { MusicPanel } from './Music.jsx';
 import { MODES, Rules } from './rules.jsx';
@@ -13,6 +13,8 @@ import { playDeal, playSound } from './sound.js'; // CHANGED: + playDeal
 
 // Seats are numbered clockwise, so the seat after yours is on your left.
 const PLACES = ['bottom', 'left', 'top', 'right'];
+// ADDED: who to cheer for. The winner of the last round can still lose a four-round match.
+const winnerOf = (g) => (g.over ? g.winner : g.result.team);
 
 function useTableSounds(state) {
   const before = useRef(null);
@@ -24,7 +26,7 @@ function useTableSounds(state) {
     if (g.table.length > old.table.length) playSound('place'); // CHANGED: a card landing on the felt
     if (!g.table.length && old.table.length === 4) playSound('sweep'); // CHANGED: the trick is collected (with the slide)
     if (g.revealed && !old.revealed) playSound('trump');
-    if (g.phase === 'done' && old.phase !== 'done') playSound(state.seat === null || state.seat % 2 === g.result.team ? 'win' : 'lose');
+    if (g.phase === 'done' && old.phase !== 'done') playSound(state.seat === null || state.seat % 2 === winnerOf(g) ? 'win' : 'lose');
     else if (g.turn === state.seat && state.seat !== null && old.turn !== g.turn) playSound('turn');
   }, [state]);
 }
@@ -38,7 +40,7 @@ function useCelebrations(state) {
     before.current = g.phase;
     if (g.phase !== 'done' || was === 'done' || was === undefined) return;
     const r = g.result;
-    if (r.court || r.streakCourt || r.bavney || g.over) celebrate(r.team, r.bavney || g.over);
+    if (r.court || r.streakCourt || r.bavney || g.over) celebrate(winnerOf(g), r.bavney || g.over);
   }, [state]);
 }
 
@@ -188,26 +190,33 @@ function Hand({ state, send, deal }) { // CHANGED: + deal
 
 function Result({ club, close }) {
   const { state, send } = club;
-  const { game: g, seats, seat, votes } = state;
+  const { game: g, seats, seat, votes, teams } = state; // CHANGED: + teams
   const r = g.result;
   const unit = state.settings.scoring === 'points' ? 'point' : 'court';
   const voted = seat !== null && votes[seat];
+  // ADDED: what comes next in a four-round match
+  const win = winnerOf(g);
+  const tieNext = !!g.rounds && !g.over && r.round === g.rounds;
+  const next = tieNext ? `Tie-break: trump is drawn at random and ${seats[r.nextCaller].name} leads` : `Round ${r.round + 1} of ${g.rounds}: ${seats[r.nextCaller].name} calls trump`;
   const missing = seats.filter((p, i) => !votes[i] && p.online).map((p) => p.name);
   return (
     <div className="result" role="dialog" aria-label="Round result">
       <div className="result-card">
-        <p className="result-kind">{g.over ? 'Match over' : `Round ${r.round} · ${roundLabel(r)}`}</p>
-        <h2>{seats[r.team].name} and {seats[r.team + 2].name} {g.over ? 'win the match' : 'win'}</h2>
-        <div className="result-tricks"><b>{r.tricks[0]}</b><span>Team 1 <i>tricks</i> Team 2</span><b>{r.tricks[1]}</b></div>
+        <p className="result-kind">{g.over ? `Match over${r.tieBreak ? ' · Tie-break' : ''}` : `Round ${r.round}${g.rounds ? ` of ${g.rounds}` : ''} · ${roundLabel(r)}`}</p>
+        {/* CHANGED: team names, with the players under them */}
+        <h2>{teams[win]} won {g.over ? 'the match' : 'the round'}</h2>
+        <p className="result-who">{seats[win].name} and {seats[win + 2].name}</p>
+        <div className="result-tricks"><b>{r.tricks[0]}</b><span>{teams[0]} <i>tricks</i> {teams[1]}</span><b>{r.tricks[1]}</b></div>
         <dl>
-          <div><dt>Trump</dt><dd><Suit s={r.trump} /> {SUIT_NAMES[r.trump]}, called by {seats[r.caller].name}</dd></div>
-          <div><dt>This round</dt><dd>{r.points ? `+${r.points} ${unit}${r.points === 1 ? '' : 's'} for Team ${r.team + 1}` : `No court${r.streak > 1 ? `. Team ${r.team + 1} has won ${r.streak} rounds in a row` : ""}`}</dd></div>
-          <div><dt>Match</dt><dd>Team 1 {g.score[0]} – {g.score[1]} Team 2</dd></div>
+          <div><dt>Trump</dt><dd><Suit s={r.trump} /> {SUIT_NAMES[r.trump]}, {r.caller === null ? 'drawn at random' : `called by ${seats[r.caller].name}`}</dd></div>
+          {g.rounds ? g.over && <div><dt>Last round</dt><dd>Won by {teams[r.team]}</dd></div> : <div><dt>This round</dt><dd>{r.points ? `+${r.points} ${unit}${r.points === 1 ? '' : 's'} for ${teams[r.team]}` : `No court${r.streak > 1 ? `. ${teams[r.team]} won ${r.streak} rounds in a row` : ""}`}</dd></div>}
+          <div><dt>Match</dt><dd>{teams[0]} {g.score[0]} – {g.score[1]} {teams[1]}</dd></div>
           <div><dt>Tricks won by</dt><dd>{seats.map((p, i) => `${p.name} ${r.wonBy[i]}`).join(', ')}</dd></div>
-          {!g.over && <div><dt>Next dealer</dt><dd>{seats[r.nextDealer].name}</dd></div>}
+          {!g.over && g.rounds && <div><dt>Next</dt><dd>{next}</dd></div>}
+          {!g.over && !g.rounds && <div><dt>Next dealer</dt><dd>{seats[r.nextDealer].name}</dd></div>}
         </dl>
         <div className="row">
-          {seat !== null && <button className="primary" disabled={voted} onClick={() => send('game:vote')}>{voted ? 'Waiting for others' : g.over ? 'Vote for a rematch' : 'Next round'}</button>}
+          {seat !== null && <button className="primary" disabled={voted} onClick={() => send('game:vote')}>{voted ? 'Waiting for others' : g.over ? 'Vote for a rematch' : tieNext ? 'Play the tie-break' : 'Next round'}</button>}
           {seat === null && seats.map((p, i) => p.bot && <button key={p.id} onClick={() => send('room:sit', { seat: i })}>Take {p.name}’s seat</button>)}
           {state.hostId === state.you && <button onClick={() => send('room:lobby')}>Back to lobby</button>}
           <button onClick={close}>View table</button>
@@ -236,7 +245,7 @@ function statusLine({ game: g, seats, seat, settings }, dealing) { // CHANGED: +
 
 export default function Table({ club }) {
   const { state, send, leave, chat, reactions, toast } = club;
-  const { game: g, seats, seat, settings } = state;
+  const { game: g, seats, seat, settings, teams } = state; // CHANGED: + teams
   const prefs = usePrefs();
   const seconds = useCountdown(state);
   const [panel, setPanel] = useState(() => (window.innerWidth >= 1180 ? 'chat' : null));
@@ -258,11 +267,11 @@ export default function Table({ club }) {
   const mine = seat !== null && g.turn === seat;
   const tr = g.trickResult;
   const toggle = (name) => setPanel(panel === name ? null : name);
-  const unit = settings.scoring === 'points' ? 'points' : 'courts';
+  const unit = g.rounds ? 'round' : settings.scoring === 'points' ? 'point' : 'court'; // CHANGED: + rounds
   // CHANGED: tricks and score count up with a short pulse when they change
   const side = (t) => (
-    <div className={`side t${t} ${seat !== null && seat % 2 === t ? 'us' : ''}`}>
-      <span>Team {t + 1}</span><CountUp value={g.taken[t]} /><small><CountUp as="span" value={g.score[t]} /> {unit}</small>
+    <div className={`side t${t} ${seat !== null && seat % 2 === t ? 'us' : ''} ${teams[t] === `Team ${t + 1}` ? '' : 'named'}`}>
+      <span title={teams[t]}><i className="tn">{teams[t]}</i></span>{/* CHANGED: the team's own name, shortened if needed */}<CountUp value={g.taken[t]} /><small><CountUp as="span" value={g.score[t]} /> {unit}{g.score[t] === 1 ? '' : 's'}</small>
     </div>
   );
   // ADDED: where the finished trick slides to, measured when the slide starts
@@ -285,7 +294,7 @@ export default function Table({ club }) {
       <header className="scorebar">
         {/* CHANGED: the call buttons moved off the felt to the top left, next to the room code */}
         <div className="bar-left">
-          <div className="table-id"><b>{state.code}</b><span>{MODES[settings.mode].name}</span></div>
+          <div className="table-id"><b>{state.code}</b><span>{g.rounds ? <><i className="mode">{MODES[settings.mode].name} · </i>{g.tieBreak ? 'Tie-break' : `Round ${g.round} of ${g.rounds}`}</> : MODES[settings.mode].name}</span></div>{/* CHANGED: + round */}
           <CallBar club={club} />
         </div>
         <div className="scores">{side(0)}<div className="mid"><span>Trick</span><b>{g.trickNo}</b></div>{side(1)}</div>
@@ -299,6 +308,7 @@ export default function Table({ club }) {
       </header>
 
       <div className="felt-wrap">
+        <CallWatchers club={club} />{/* ADDED: spectators in the call, outside the table */}
         {/* CHANGED: the felt sits inside a padded leather rail and a walnut rim */}
         <div className="rim"><div className="rail">
         <div className="felt">
@@ -308,7 +318,7 @@ export default function Table({ club }) {
               ? <FlipCard faceUp={g.revealed} front={<div className="card suit-card trump-card">{g.trump && <Suit s={g.trump} />}</div>} back={g.indicator ? <Card card={g.indicator} className="trump-card" /> : <CardBack />} />
               : g.indicator ? <Card card={g.indicator} className="trump-card" /> : g.hiddenCard ? <CardBack /> : g.trump ? <Suit s={g.trump} /> : <span className="none">?</span>}
             {/* CHANGED: printed on the felt, e.g. "Hearts are trump" */}
-            <span>{g.indicator ? 'Your hidden trump' : g.hiddenCard ? 'Trump is hidden' : g.trump ? `${SUIT_NAMES[g.trump]} are trump` : 'Trump not chosen yet'}</span>
+            <span>{g.indicator ? 'Your hidden trump' : g.hiddenCard ? 'Trump is hidden' : g.trump ? `${SUIT_NAMES[g.trump]} ${g.tieBreak ? 'drawn as' : 'are'} trump` : 'Trump not chosen yet'}</span>
           </div>
           {seats.map((p, i) => <Player key={i} club={club} person={p} place={placeOf(i)} seat={i} game={g} seconds={seconds} reactions={reactions} count={g.counts[i] - deal.pendingCount(i)} />)}{/* CHANGED: + count */}
           <CentreDeck run={deal.run} phase={g.phase} />{/* ADDED: the deck in the middle while dealing and while trump is chosen */}
@@ -353,7 +363,7 @@ export default function Table({ club }) {
       {panel && (
         <aside className="panel">
           <header><h2>{{ chat: 'Table chat', music: 'Music', history: 'Rounds' }[panel]}</h2><IconButton icon="close" label="Close panel" onClick={() => setPanel(null)} /></header>
-          {panel === 'chat' ? <ChatPanel club={club} /> : panel === 'music' ? <div className="scroll"><MusicPanel club={club} /></div> : <div className="scroll"><HistoryPanel game={g} seats={seats} /><h3>Team statistics</h3><StatsPanel game={g} /></div>}
+          {panel === 'chat' ? <ChatPanel club={club} /> : panel === 'music' ? <div className="scroll"><MusicPanel club={club} /></div> : <div className="scroll"><HistoryPanel game={g} seats={seats} teams={teams} /><h3>Team statistics</h3><StatsPanel game={g} teams={teams} /></div>}
         </aside>
       )}
 
@@ -375,6 +385,8 @@ export default function Table({ club }) {
             <input type="checkbox" checked={prefs.confirm} onChange={(e) => setPref('confirm', e.target.checked)} />
             <span><b>Confirm each card</b>Tap once to pick, tap again to play.</span>
           </label>
+          {/* ADDED: members can name their team during the game too */}
+          {seat !== null && <div className="setting-line"><b>Your team’s name</b><TeamNameForm key={teams[seat % 2]} name={teams[seat % 2]} plain={`Team ${(seat % 2) + 1}`} onSave={async (name) => { const reply = await send('room:team', { name }); if (reply.ok) toast('Team name saved'); return reply; }} /></div>}
           {/* ADDED: personal table felt colour, saved with the other preferences */}
           <div className="setting-line"><b id="felt-label">Table felt</b><Segmented label="Table felt" value={prefs.felt} options={[['green', 'Green'], ['blue', 'Blue'], ['burgundy', 'Burgundy']]} onChange={(v) => setPref('felt', v)} /></div>
           <div className="row"><PrefButtons /><IconButton icon="full" label="Full screen" onClick={() => toggleFullscreen() === null && toast('This browser does not support full screen')} /></div>

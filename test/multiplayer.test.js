@@ -173,7 +173,7 @@ test('bots wait for each deal animation before acting', async (t) => {
 
 test('after the target is reached, a unanimous vote starts a rematch in the same room', async (t) => {
   const { begin } = await club(t);
-  const { ps, code } = await begin({ scoring: 'points', target: 1 });
+  const { ps, code } = await begin({ format: 'open', scoring: 'points', target: 1 });
   await playRound(ps);
   assert.equal(ps[0].state.game.over, true);
   for (const p of ps.slice(0, 3)) await p.ok('game:vote');
@@ -330,7 +330,7 @@ test('a leaver is replaced by a bot and cannot retake a seat mid-round', async (
   await ps[0].denied('room:sit', { seat: 0 }, /locked/);
 });
 
-test('calls: seated players only, signals reach only their target, and leaving clears the call', async (t) => {
+test('calls: signals reach only their target, and leaving clears the call', async (t) => {
   const { table, client } = await club(t);
   const { ps, code } = await table();
   const [a, b, c] = ps;
@@ -350,7 +350,12 @@ test('calls: seated players only, signals reach only their target, and leaving c
   assert.ok(!c.got('call:signal'));
   const watcher = await client('Watcher');
   await watcher.ok('room:join', { code, name: 'Watcher' });
-  await watcher.denied('call:join', media, /seated/);
+  // CHANGED: spectators can join the call too
+  const rw = await watcher.ok('call:join', media);
+  await a.ok('call:signal', { to: watcher.session.id, session: rw.session, data });
+  await watcher.until((x) => x.got('call:signal', (s) => s.from === a.session.id));
+  await watcher.ok('call:signal', { to: a.session.id, session: ra.session, data });
+  await a.until((x) => x.got('call:signal', (s) => s.from === watcher.session.id));
   await b.ok('call:media', { mic: false, cam: true });
   await a.until((x) => x.state.call[b.session.id]?.cam === true);
   b.socket.disconnect();
@@ -358,6 +363,70 @@ test('calls: seated players only, signals reach only their target, and leaving c
   await a.ok('room:settings', { calls: false });
   await a.until((x) => Object.keys(x.state.call).length === 0);
   await a.denied('call:join', media, /turned calls off/);
+});
+
+// ADDED
+test('calls: four spectators at most, never at a player\'s expense, also during a game', async (t) => {
+  const { begin, client } = await club(t);
+  const { ps, code } = await begin();
+  const media = { mic: true, cam: false };
+  const ws = [];
+  for (let i = 0; i < 5; i++) {
+    const w = await client(`W${i}`);
+    await w.ok('room:join', { code, name: `W${i}` });
+    ws.push(w);
+  }
+  for (const w of ws.slice(0, 4)) await w.ok('call:join', media);
+  await ws[4].denied('call:join', media, /Only 4 spectators/);
+  await ws[0].ok('call:join', media); // joining again (a new session) is not a fifth person
+  for (const p of ps) await p.ok('call:join', media);
+  await ws[1].ok('call:leave');
+  await ws[4].ok('call:join', media);
+  await ps[0].until((c) => Object.keys(c.state.call).length === 8);
+});
+
+// ADDED
+test('team names: only members rename their own team, and everyone sees it', async (t) => {
+  const { table, client } = await club(t);
+  const { ps, code } = await table();
+  const [a, b, c] = ps;
+  const watcher = await client('Watcher');
+  await watcher.ok('room:join', { code, name: 'Watcher' });
+  await watcher.until((x) => x.state?.teams);
+  assert.deepEqual(watcher.state.teams, ['Team 1', 'Team 2']);
+  await watcher.denied('room:team', { name: 'Hackers' }, /team members/);
+  await a.ok('room:team', { name: '  <Royal>  Tigers ' });
+  await watcher.until((x) => x.state.teams[0] === 'Royal Tigers');
+  await c.ok('room:team', { name: 'Lahore Lions' }); // the partner may change it too
+  await b.denied('room:team', { name: 'lahore lions' }, /other team/);
+  await b.denied('room:team', { name: 'Team 1' }, /other team/);
+  await b.denied('room:team', { name: 7 }, /Invalid/);
+  await b.ok('room:team', { name: 'x'.repeat(50) });
+  await a.until((x) => x.state.teams[1] === 'x'.repeat(16));
+  for (const p of ps) await p.ok('room:ready', { ready: true });
+  await a.ok('room:start');
+  await b.ok('room:team', { name: '' }); // also during a game; empty goes back to the plain name
+  await a.until((x) => x.state.game && x.state.teams[1] === 'Team 2');
+  assert.equal(a.state.teams[0], 'Lahore Lions');
+});
+
+// ADDED
+test('a whole four-round match: each seat calls once, then the match is over (after a tie-break if drawn)', async (t) => {
+  const { begin } = await club(t);
+  const { ps } = await begin();
+  const callers = [];
+  for (let round = 1; round <= 5 && !ps[0].state.game.over; round++) {
+    await playRound(ps);
+    callers.push(ps[0].state.game.result.caller);
+    if (ps[0].state.game.over) break;
+    for (const p of ps) await p.ok('game:vote');
+    await Promise.all(ps.map((p) => p.until((c) => c.state.game.round === round + 1)));
+  }
+  const g = ps[0].state.game;
+  assert.deepEqual([...callers.slice(0, 4)].sort(), [0, 1, 2, 3]);
+  assert.equal(g.over, true);
+  assert.equal(callers.length, g.score.includes(2) && g.score.includes(3) ? 5 : 4);
+  if (callers.length === 5) assert.equal(callers[4], null);
 });
 
 test('names and chat are sanitised, and chat and reactions reach everyone', async (t) => {

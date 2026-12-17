@@ -23,6 +23,7 @@ const ICONS = {
   close: 'M6 6l12 12M18 6L6 18',
   last: 'M4 8l8-3 4 11-8 3zM15 5h5v12h-3',
   swap: 'M7 4L3 8l4 4M3 8h14M17 12l4 4-4 4M21 16H7',
+  pencil: 'M4 20l1-4L16 5l3 3L8 19zM14 7l3 3', // ADDED
   gear: 'M4 7h8M18 7h2M4 17h2M12 17h8M15 10a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM9 20a3 3 0 1 0 0-6 3 3 0 0 0 0 6z',
 };
 export const Icon = ({ name }) => <svg className="icon" viewBox="0 0 24 24" aria-hidden="true"><path d={ICONS[name]} /></svg>;
@@ -50,6 +51,22 @@ export function Segmented({ label, value, options, onChange, disabled }) {
         <button type="button" key={String(v)} role="radio" aria-checked={v === value} disabled={disabled} onClick={() => v !== value && onChange(v)}>{text}</button>
       ))}
     </div>
+  );
+}
+
+/** ADDED: the form a team member uses to name their team. Saving an empty name brings back "Team 1". */
+export function TeamNameForm({ name, plain, onSave, onCancel }) {
+  const [text, setText] = useState(name === plain ? '' : name);
+  const submit = async (e) => {
+    e.preventDefault();
+    const reply = await onSave(text);
+    if (reply.ok) onCancel?.();
+  };
+  return (
+    <form className="team-form" onSubmit={submit}>
+      <input aria-label="Your team’s name" value={text} maxLength={16} placeholder={plain} autoComplete="off" autoFocus={!!onCancel} onChange={(e) => setText(e.target.value)} onKeyDown={(e) => e.key === 'Escape' && onCancel?.()} />
+      <button>Save</button>
+    </form>
   );
 }
 

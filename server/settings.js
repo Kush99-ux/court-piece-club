@@ -1,6 +1,9 @@
 /** Every room setting, its allowed values and its default. The first value is the default. */
 export const SETTING_OPTIONS = {
   mode: ['single', 'double', 'hidden'],
+  // ADDED: 'four' = four rounds, each player calls trump once, most rounds wins, tie-break if drawn.
+  // 'open' = the traditional game: courts or points, with no fixed number of rounds.
+  format: ['four', 'open'],
   direction: ['anticlockwise', 'clockwise'],
   scoring: ['courts', 'points'],
   target: [0, 1, 3, 5, 10, 15, 20],

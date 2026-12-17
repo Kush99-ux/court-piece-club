@@ -27,7 +27,8 @@ function win(m, seat, id = 'H-9') {
   E.playCard(m, seat, id);
   E.resolveTrick(m);
 }
-const fresh = (settings) => rig([[], [], [], []], { settings, revealed: true });
+// CHANGED: these tests cover the open-ended format (courts, points, the traditional deal)
+const fresh = (settings) => rig([[], [], [], []], { settings: { format: 'open', ...settings }, revealed: true });
 const winMany = (m, seat, n = 7) => { for (let i = 0; i < n && m.phase !== 'done'; i++) win(m, seat); };
 
 test('deck has 52 unique cards and no jokers', () => {
@@ -335,6 +336,80 @@ test('Hidden Rung piles: face-down discards, and collecting needs a post-reveal 
   assert.equal(n.taken[0], 5);
 });
 
+// ---- ADDED: four-round matches ----
+
+/** Plays one round that `team` wins, after `loseFirst` tricks for the other side. Returns the caller. */
+function roundFor(m, team, { drawn = 'H', loseFirst = 1 } = {}) {
+  E.startRound(m, undefined, drawn);
+  const { caller } = m;
+  if (caller !== null) E.chooseTrump(m, caller, 'S');
+  winMany(m, 1 - team, loseFirst);
+  winMany(m, team);
+  assert.equal(m.phase, 'done');
+  return caller;
+}
+
+test('four rounds: everyone calls trump once, in the direction of play, whoever wins', () => {
+  for (const [direction, order] of [['anticlockwise', [3, 2, 1, 0]], ['clockwise', [1, 2, 3, 0]]]) {
+    const m = E.createMatch({ direction }, { dealer: 0 });
+    const callers = [1, 1, 0, 1].map((team) => {
+      const { dealer } = m;
+      const caller = roundFor(m, team);
+      assert.equal(caller, E.nextSeat(m, dealer), 'the player next to the dealer calls');
+      return caller;
+    });
+    assert.deepEqual(callers, order);
+    assert.deepEqual([m.over, m.winner, m.score], [true, 1, [1, 3]]);
+    assert.throws(() => E.startRound(m), /cannot start/);
+  }
+});
+
+test('four rounds: all four are played, and a court still counts as one round', () => {
+  const m = E.createMatch({ scoring: 'points' }, { dealer: 2 });
+  for (let i = 0; i < 3; i++) { roundFor(m, 0, { loseFirst: 0 }); assert.equal(m.over, false); }
+  assert.deepEqual([m.result.court, m.result.points, m.score], [true, 1, [3, 0]]);
+  roundFor(m, 1);
+  assert.deepEqual([m.over, m.winner, m.score], [true, 0, [3, 1]], 'the winner of the last round can lose the match');
+});
+
+for (const mode of ['single', 'double', 'hidden']) {
+  test(`a 2-2 draw goes to a tie-break with random trump and the next player leading: ${mode}`, () => {
+    const m = E.createMatch({ mode }, { dealer: 0 });
+    for (const team of [0, 1, 1, 0]) {
+      E.startRound(m);
+      E.chooseTrump(m, m.caller, mode === 'hidden' ? m.hands[m.caller][0].id : 'S');
+      m.revealed = true;
+      winMany(m, 1 - team, 1);
+      winMany(m, team, 13);
+    }
+    assert.deepEqual([m.over, m.score], [false, [2, 2]]);
+    E.startRound(m, undefined, 'D');
+    assert.deepEqual([m.phase, m.tieBreak, m.trump, m.revealed, m.caller, m.turn], ['play', true, 'D', true, null, 3]);
+    assert.deepEqual(m.hands.map((h) => h.length), [13, 13, 13, 13]);
+    assert.deepEqual(m.deal.steps.slice(0, 5).map((d) => d.seat), [3, 2, 1, 0, 3]);
+    for (const seat of [0, 1, 2, 3, null]) {
+      const v = E.viewFor(m, seat);
+      assert.deepEqual([v.trump, v.hiddenCard, v.canReveal, v.canRedeal, v.counts], ['D', false, false, false, [13, 13, 13, 13]]);
+    }
+    const calls = m.stats.map((s) => s.calls);
+    winMany(m, 0, 13);
+    assert.deepEqual([m.over, m.winner, m.score, m.round], [true, 0, [3, 2], 5]);
+    assert.deepEqual([m.result.caller, m.result.goon, m.result.tieBreak], [null, false, true]);
+    assert.deepEqual(m.stats.map((s) => s.calls), calls, 'nobody called the tie-break');
+  });
+}
+
+test('the tie-break suit is really random', () => {
+  const seen = new Set();
+  for (let i = 0; i < 200; i++) {
+    const m = E.createMatch();
+    m.round = 4; m.score = [2, 2];
+    E.startRound(m);
+    seen.add(m.trump);
+  }
+  assert.equal(seen.size, 4);
+});
+
 test('settings reject unknown keys, bad values and prototype keys', () => {
   for (const bad of [{ mode: 'nope' }, { constructor: 1 }, JSON.parse('{"__proto__":1}'), [], null]) {
     assert.equal(mergeSettings(DEFAULT_SETTINGS, bad), null);
@@ -348,8 +423,9 @@ for (const settings of [
   { mode: 'hidden' }, { mode: 'hidden', hiddenPiles: 'double' },
 ]) {
   test(`200 bot rounds hold every invariant: ${JSON.stringify(settings)}`, () => {
-    const m = E.createMatch(settings);
+    let m = E.createMatch({ format: 'open', ...settings }); // CHANGED: open format first, then four-round matches
     for (let r = 0; r < 200; r++) {
+      if (r >= 100 && (r === 100 || m.over)) m = E.createMatch(settings, { dealer: r % 4 }); // ADDED
       E.startRound(m);
       let steps = 0;
       while (m.phase !== 'done') {

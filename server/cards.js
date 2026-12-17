@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
 
 export const SUITS = ['S', 'H', 'C', 'D'];
+export const SUIT_NAMES = { S: 'Spades', H: 'Hearts', C: 'Clubs', D: 'Diamonds' }; // ADDED
 export const RANKS = ['2', '3', '4', '5', '6', '7', '8', '9', '10', 'J', 'Q', 'K', 'A'];
 
 /** A card is { id: 'S-10', s: 'S', r: '10', n: 10 } where n runs 2..14 (ace high). */

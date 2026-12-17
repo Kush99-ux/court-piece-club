@@ -3,6 +3,7 @@
  * Seats are 0..3, clockwise round the table; seats 0+2 are team 0 and seats 1+3 are team 1.
  * Every mutation validates first and throws GameError without touching state when illegal.
  */
+import crypto from 'node:crypto'; // ADDED: for the tie-break's random trump
 import { createDeck, shuffle, SUITS } from './cards.js';
 import { DEFAULT_SETTINGS } from './settings.js';
 
@@ -27,9 +28,13 @@ export function createMatch(settings = {}, { dealer = 0 } = {}) {
     over: false,
     winner: null,
     dealNo: 0, // ADDED: counts deals in this match, so each deal record has its own id
+    tieBreak: false, // ADDED: true in the deciding round after a 2-2 draw
     deal: null, // ADDED: the latest deal, card by card: { id, steps: [{ seat, card }] }
   };
 }
+
+export const ROUNDS = 4; // ADDED: rounds in a four-round match, one trump call for each player
+export const isFour = (m) => m.settings.format === 'four'; // ADDED
 
 export const nextSeat = (m, seat) => (seat + (m.settings.direction === 'clockwise' ? 1 : 3)) % 4;
 
@@ -46,14 +51,12 @@ function dealCard(m, seat) {
   m.deal.steps.push({ seat, card });
 }
 
-// CHANGED: only the trump caller gets five cards, one at a time. The others get nothing until trump is chosen.
-function dealFive(m, deck) {
+// ADDED: a clean table for a new deal (this used to be part of dealFive). `starter` acts first.
+function clearTable(m, deck, starter) {
   m.deck = deck;
-  m.caller = nextSeat(m, m.dealer);
-  m.turn = m.caller;
+  m.caller = starter;
+  m.turn = starter;
   m.hands = [[], [], [], []];
-  newDeal(m, 'first'); // CHANGED: + kind
-  for (let i = 0; i < 5; i++) dealCard(m, m.caller);
   Object.assign(m, {
     phase: 'trump', trump: null, revealed: false, indicator: null, mustTrump: null,
     table: [], trickNo: 1, taken: [0, 0], wonBy: [0, 0, 0, 0], pile: 0,
@@ -61,23 +64,41 @@ function dealFive(m, deck) {
   });
 }
 
+// CHANGED: only the trump caller gets five cards, one at a time. The others get nothing until trump is chosen.
+function dealFive(m, deck) {
+  clearTable(m, deck, nextSeat(m, m.dealer));
+  newDeal(m, 'first'); // CHANGED: + kind
+  for (let i = 0; i < 5; i++) dealCard(m, m.caller);
+}
+
+// ADDED: the tie-break after a 2-2 draw. Nobody calls: trump is drawn at random and shown to everyone, all
+// 52 cards are dealt, and the next player in the direction of play leads.
+function dealTieBreak(m, deck, trump) {
+  const starter = nextSeat(m, m.dealer);
+  clearTable(m, deck, starter);
+  Object.assign(m, { caller: null, trump, revealed: true, phase: 'play' });
+  dealRest(m, 'first', starter); // 'first': the deck is shuffled before it, like any new round
+}
+
 // CHANGED: replaces give(). After trump, the rest of the deck goes out one card at a time round the table in
 // the direction of play, starting with the caller and skipping anyone who already holds 13. In Hidden Trump
 // the caller's face-down card counts as one of their 13.
-function dealRest(m) {
-  newDeal(m, 'rest'); // CHANGED: + kind
+function dealRest(m, kind = 'rest', starter = m.caller) { // CHANGED: + kind, starter (for the tie-break)
+  newDeal(m, kind);
   const held = (seat) => m.hands[seat].length + (seat === m.caller && m.indicator ? 1 : 0);
-  let seat = m.caller;
+  let seat = starter;
   while (m.deck.length) {
     if (held(seat) < 13) dealCard(m, seat);
     seat = nextSeat(m, seat);
   }
 }
 
-export function startRound(m, deck = shuffle(createDeck())) {
+export function startRound(m, deck = shuffle(createDeck()), drawn = SUITS[crypto.randomInt(SUITS.length)]) { // CHANGED: + drawn, the tie-break's trump
   if (!['idle', 'done'].includes(m.phase) || m.over) fail('A round cannot start now');
   m.round++;
-  dealFive(m, deck.slice());
+  m.tieBreak = isFour(m) && m.round > ROUNDS; // ADDED
+  if (m.tieBreak) dealTieBreak(m, deck.slice(), drawn); // ADDED
+  else dealFive(m, deck.slice());
 }
 
 export const canRedeal = (m, seat) =>
@@ -243,19 +264,21 @@ function finishRound(m) {
   const s = m.settings;
   const team = m.taken[0] > m.taken[1] ? 0 : 1;
   const other = 1 - team;
-  const callerTeam = teamOf(m.caller);
+  const four = isFour(m); // ADDED
+  const callerTeam = m.caller === null ? null : teamOf(m.caller); // CHANGED: nobody calls in a tie-break
   const callersWon = team === callerTeam;
   const bavney = !usesPiles(s) && m.taken[team] === 13;
   // Single Sir: a court is the first seven tricks. Pile games: all thirteen tricks.
   // The opponents may take later tricks in a bavney attempt; the court was already earned.
   const dealCourt = usesPiles(s) ? m.taken[team] === 13 : m.sweptSeven === team;
-  const goon = dealCourt && !callersWon;
+  const goon = dealCourt && !callersWon && callerTeam !== null; // CHANGED: no goon court in a tie-break
 
   m.streak[team]++;
   m.streak[other] = 0;
-  const streakCourt = s.scoring === 'courts' && s.streakCourt && !dealCourt && m.streak[team] >= 7;
+  const streakCourt = !four && s.scoring === 'courts' && s.streakCourt && !dealCourt && m.streak[team] >= 7;
   let points;
-  if (s.scoring === 'points') points = callersWon ? (dealCourt ? 3 : 1) : (dealCourt ? 4 : 2);
+  if (four) points = 1; // ADDED: the score is simply rounds won; courts are an honour here
+  else if (s.scoring === 'points') points = callersWon ? (dealCourt ? 3 : 1) : (dealCourt ? 4 : 2);
   else if (bavney) points = 52;
   else if (goon && usesPiles(s)) points = s.goonCourts;
   else points = dealCourt || streakCourt ? 1 : 0;
@@ -264,18 +287,18 @@ function finishRound(m) {
   m.score[team] += points;
 
   const oldDealer = m.dealer;
-  if (!callersWon) m.dealer = nextSeat(m, m.dealer);
+  if (four || !callersWon) m.dealer = nextSeat(m, m.dealer); // CHANGED: in a four-round match the deal always moves on, so everyone calls once
   else if (dealCourt || streakCourt) m.dealer = (m.dealer + 2) % 4;
 
   for (const t of [0, 1]) m.stats[t].tricks += m.taken[t];
   m.stats[team].rounds++;
-  m.stats[team].courts += dealCourt || streakCourt ? (s.scoring === 'courts' ? points : 1) : 0;
+  m.stats[team].courts += dealCourt || streakCourt ? (!four && s.scoring === 'courts' ? points : 1) : 0; // CHANGED: + four
   m.stats[team].bavneys += bavney ? 1 : 0;
-  m.stats[callerTeam].calls++;
+  if (callerTeam !== null) m.stats[callerTeam].calls++; // CHANGED: + check
   if (callersWon) m.stats[callerTeam].callsWon++;
 
   m.result = {
-    round: m.round, team, tricks: m.taken.slice(), wonBy: m.wonBy.slice(), trump: m.trump,
+    round: m.round, tieBreak: m.tieBreak, team, tricks: m.taken.slice(), wonBy: m.wonBy.slice(), trump: m.trump,
     caller: m.caller, callersWon, dealer: oldDealer, nextDealer: m.dealer,
     court: dealCourt, streakCourt, goon, bavney, points, streak: streakAtEnd, score: m.score.slice(),
   };
@@ -285,10 +308,12 @@ function finishRound(m) {
   m.indicator = null;
   m.turn = null;
   m.phase = 'done';
-  if (s.target > 0 && m.score[team] >= s.target) {
+  // CHANGED: a four-round match ends after round four, or after the tie-break if that left it 2-2
+  if (four ? m.round >= ROUNDS && m.score[0] !== m.score[1] : s.target > 0 && m.score[team] >= s.target) {
     m.over = true;
-    m.winner = team;
+    m.winner = four && m.score[other] > m.score[team] ? other : team; // the last round's winner may have lost the match
   }
+  m.result.nextCaller = nextSeat(m, m.dealer); // ADDED: who calls (or, in a tie-break, leads) next
 }
 
 /** What one seat (or a spectator, seat = null) is allowed to know. */
@@ -300,7 +325,7 @@ export function viewFor(m, seat) {
     ? { seat: p.seat, card: null, down: true, live: false }
     : { seat: p.seat, card: p.card, down: !!p.down, live: p.live });
   return {
-    round: m.round, phase: m.phase, dealer: m.dealer, caller: m.caller, turn: m.turn,
+    round: m.round, rounds: isFour(m) ? ROUNDS : null, tieBreak: m.tieBreak, phase: m.phase, dealer: m.dealer, caller: m.caller, turn: m.turn,
     trump: knowsTrump ? m.trump : null, revealed: m.revealed,
     hiddenCard: !!m.indicator, indicator: mine && seat === m.caller ? m.indicator : null,
     hand: mine ? m.hands[seat] : [],
