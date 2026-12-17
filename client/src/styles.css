@@ -181,7 +181,8 @@ video { display: block; width: 100%; height: 100%; object-fit: cover; } video.mi
 .call-bar .icon-btn { color: var(--brass-hi); }
 .call-bar .icon-btn[data-off='true'] { color: #bfae92; }
 .call-bar .icon-btn[data-hangup] { background: radial-gradient(circle at 50% 30%, #c8392c, #8a1d14); border-color: #e0a090; color: #fff; }
-.felt .call-bar { position: absolute; z-index: 4; right: 46px; top: 34px; }
+/* CHANGED: during a game the call buttons sit in the score bar, top left, beside the room code (not on the felt) */
+.bar-left { display: flex; align-items: center; gap: 16px; min-width: 0; }
 /* CHANGED: .join-call is a normal leather button now */
 
 /* ---- cards ---- */
@@ -375,8 +376,6 @@ video { display: block; width: 100%; height: 100%; object-fit: cover; } video.mi
   .player.left { left: 6px; } .player.right { right: 6px; } .player.left, .player.right { top: 48%; }
   .left .plate, .right .plate { max-width: 88px; padding: 4px 7px; } .avatar { width: 40px; height: 40px; }
   .center { top: 48%; } .status { bottom: 74px; }
-  .felt .call-bar { right: 10px; top: auto; bottom: 12px; flex-direction: column; gap: 6px; } .felt .call-bar .icon-btn { width: 44px; min-height: 44px; } /* CHANGED: 44px targets */
-  .felt .join-call { width: 48px; min-height: 48px; padding: 0; border-radius: 50%; } .felt .join-call span { display: none; }
   .felt:has(.player.bottom .live) .status { bottom: 86px; }
   .felt .video-btn { --size: 68px; } .player.bottom .video-btn { --size: 52px; }
   .pile { left: auto; right: -158px; top: -150px; }
@@ -391,7 +390,11 @@ video { display: block; width: 100%; height: 100%; object-fit: cover; } video.mi
   .hand { height: calc(var(--w) * 1.05); overflow: clip; overflow-clip-margin: 30px; } .in-hand { top: 8px; }
   .scorebar { padding-block: 0; grid-template-columns: 1fr auto 1fr; } .scores { grid-row: auto; grid-column: auto; } .scores b { font-size: 22px; } .scores small { display: none; }
   .felt:has(.player.bottom .live) .status { bottom: 6px; }
-  .felt .call-bar { right: 30px; top: 6px; bottom: auto; flex-direction: row; } .felt .video-btn { --size: 52px; }
+  /* CHANGED: sideways phones have width to spare but no height: the call buttons stand in a column left of the table */
+  .scorebar { position: relative; z-index: 5; } .scorebar .call-bar { position: absolute; left: 8px; top: calc(100% + 6px); flex-direction: column; gap: 6px; }
+  .scorebar:has(.call-bar) + .felt-wrap .rim { margin-left: 46px; }
+  .scorebar .join-call { width: 44px; padding: 0; border-radius: 50%; } .scorebar .join-call span { display: none; }
+  .felt .video-btn { --size: 52px; }
   .player.top { top: 2px; } .player.bottom { bottom: 2px; left: 24%; } .status { bottom: 6px; left: 62%; } .avatar { width: 32px; height: 32px; } .trump { top: 8px; left: 30px; flex-direction: row; } .center { top: 50%; }
 }
 /* CHANGED: removed the .sweep rule (that animation is gone). Motion follows the same setting via MotionConfig. */
@@ -431,8 +434,30 @@ video { display: block; width: 100%; height: 100%; object-fit: cover; } video.mi
 }
 .side.us .count span::after, .side.us small span::after { content: none; } /* "(us)" belongs to the team name only */
 @media (max-width: 620px) {
-  .scorebar { grid-template-columns: minmax(0, 1fr) auto; } .scorebar nav { gap: 2px; }
+  .scorebar nav { gap: 2px; }
+  .scores { gap: 6px; } .scores .side { column-gap: 6px; white-space: nowrap; }
+  .scorebar .join-call { width: 44px; padding: 0; border-radius: 50%; } .scorebar .join-call span { display: none; }
+  /* CHANGED: with three call buttons the scores get less room: the bold name and colour still show your team */
+  .bar-left:has([role='group']) ~ .scores .side { padding-inline: 2px; } .bar-left:has([role='group']) ~ .scores .side.us span::after { content: none; }
+  .bar-left:has([role='group']) ~ .scores .mid { display: block; } .bar-left:has([role='group']) ~ .scores .mid b { font-size: 18px; }
   .table-id { min-width: 0; } .table-id span { display: block; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+}
+/* ADDED: narrow score bars (upright phones and tablets, or a window beside the music player) use two lines:
+   room code and menu first, then the call buttons, still at the left, and the scores */
+@media (max-width: 860px) and (min-height: 521px) {
+  .scorebar { display: flex; flex-wrap: wrap; gap: 2px 8px; } .scorebar::after { content: ''; order: 1; flex-basis: 100%; }
+  .bar-left { display: contents; } .table-id { flex: 1 1 0; min-width: 0; } .scorebar .call-bar { order: 2; gap: 2px; } .scores { order: 2; flex: 1; justify-content: space-between; }
+}
+@media (min-width: 861px) and (max-width: 1200px) and (min-height: 521px) {
+  .with-music .scorebar { display: flex; flex-wrap: wrap; gap: 2px 8px; } .with-music .scorebar::after { content: ''; order: 1; flex-basis: 100%; }
+  .with-music .bar-left { display: contents; } .with-music .table-id { flex: 1 1 0; min-width: 0; } .with-music .scorebar .call-bar { order: 2; gap: 2px; } .with-music .scores { order: 2; flex: 1; justify-content: space-between; }
+}
+/* ADDED: small sideways phones with the video: no room for the room code, so the scores and menu stay on screen */
+@media (max-height: 520px) and (max-width: 760px) { .with-music .table-id, .with-music .scores .mid span { display: none; } .with-music .side.us span:first-child::after { content: none; } .with-music .scores { gap: 4px; padding-inline: 4px; } .with-music .side { white-space: nowrap; column-gap: 5px; padding-inline: 0; } .with-music .scorebar { gap: 4px; } }
+/* ADDED: the narrowest phones during a call: tighter scores, so they stay on the same line as the call buttons */
+@media (max-width: 385px) and (min-height: 521px) {
+  .bar-left:has([role='group']) ~ .scores { gap: 4px; padding-inline: 3px; } .bar-left:has([role='group']) ~ .scores .side { column-gap: 4px; padding-inline: 0; } .bar-left:has([role='group']) ~ .scores b { font-size: 20px; }
+  .bar-left:has([role='group']) ~ .scores :is(span, small) { font-size: 13px; } .bar-left:has([role='group']) ~ .scores .mid { padding: 0 3px; }
 }
 /* Phones held upright with the video on screen: a lower, tighter table */
 @media (max-width: 620px) and (min-height: 521px) {
@@ -443,12 +468,12 @@ video { display: block; width: 100%; height: 100%; object-fit: cover; } video.mi
   .with-music .player.top { top: 4px; } .with-music .player.bottom { bottom: 4px; } .with-music .player.left, .with-music .player.right { top: 52%; } .with-music .center { top: 47%; }
   .with-music .trump { left: 12px; top: 10px; --card-w: 26px; } .with-music .trump > span:last-child { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   .with-music .status { bottom: 50px; padding: 3px 12px; font-size: 14px; }
-  .with-music .felt .call-bar { bottom: 6px; right: 6px; } .with-music .felt .video-btn { --size: 44px; } .with-music .pile { right: -140px; top: -120px; }
+  .with-music .felt .video-btn { --size: 44px; } .with-music .pile { right: -140px; top: -120px; }
   .with-music .trump-pick { display: flex; gap: 6px; top: 45%; } .with-music .trump-pick button { width: 44px; height: 54px; } .with-music .felt:has(.trump-pick) .deck-spot { display: none; }
   .with-music .hand { height: calc(var(--w) * 1.46 + 40px); } .with-music .hand-action { margin-bottom: -22px; }
 }
 @media (max-height: 520px) {
   .with-music .music-info { grid-template-columns: minmax(0, 1fr); } .with-music .music-info input { grid-row: 3; } .with-music .music-buttons { grid-row: 4; grid-column: 1; }
-  .with-music .trump > span:last-child { display: none; } .with-music .felt .join-call { width: 44px; padding: 0; } .with-music .felt .join-call span { display: none; }
+  .with-music .trump > span:last-child { display: none; } 
   .with-music .player.left, .with-music .player.right { top: 56%; } .with-music .scores { padding-inline: 8px; } .with-music .scores span { font-size: 13px; } .with-music .scorebar { padding-inline: 8px; } .with-music .scorebar nav { gap: 2px; }
 }

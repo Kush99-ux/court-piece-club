@@ -283,7 +283,11 @@ export default function Table({ club }) {
   return (
     <div className={`game ${panel ? 'with-panel' : ''}`}>
       <header className="scorebar">
-        <div className="table-id"><b>{state.code}</b><span>{MODES[settings.mode].name}</span></div>
+        {/* CHANGED: the call buttons moved off the felt to the top left, next to the room code */}
+        <div className="bar-left">
+          <div className="table-id"><b>{state.code}</b><span>{MODES[settings.mode].name}</span></div>
+          <CallBar club={club} />
+        </div>
         <div className="scores">{side(0)}<div className="mid"><span>Trick</span><b>{g.trickNo}</b></div>{side(1)}</div>
         <nav>
           <IconButton icon="chat" label="Chat" badge={unread} aria-pressed={panel === 'chat'} onClick={() => toggle('chat')} />
@@ -307,7 +311,6 @@ export default function Table({ club }) {
             <span>{g.indicator ? 'Your hidden trump' : g.hiddenCard ? 'Trump is hidden' : g.trump ? `${SUIT_NAMES[g.trump]} are trump` : 'Trump not chosen yet'}</span>
           </div>
           {seats.map((p, i) => <Player key={i} club={club} person={p} place={placeOf(i)} seat={i} game={g} seconds={seconds} reactions={reactions} count={g.counts[i] - deal.pendingCount(i)} />)}{/* CHANGED: + count */}
-          <CallBar club={club} />
           <CentreDeck run={deal.run} phase={g.phase} />{/* ADDED: the deck in the middle while dealing and while trump is chosen */}
           <div className="center" ref={centerRef}>
             {/* CHANGED: a small neat stack of backs with printed text, e.g. "3 in the pile" */}
