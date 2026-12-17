@@ -188,6 +188,17 @@ video { display: block; width: 100%; height: 100%; object-fit: cover; } video.mi
 /* CHANGED: during a game the call buttons sit in the score bar, top left, beside the room code (not on the felt) */
 .bar-left { display: flex; align-items: center; gap: 16px; min-width: 0; }
 /* CHANGED: .join-call is a normal leather button now */
+/* ADDED: the microphone button with its arrow (push-to-talk menu) */
+.mic-split { position: relative; display: flex; } .mic-split > .icon-btn { z-index: 1; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+.mic-arrow { width: 34px; padding: 0 4px 0 12px; margin-left: -12px; border-radius: 0 22px 22px 0; color: var(--brass-hi); display: grid; place-items: center; } .mic-arrow .icon { width: 16px; height: 16px; transition: rotate .18s; } .mic-arrow[aria-expanded='true'] .icon { rotate: 180deg; }
+.mic-split .badge { top: -4px; right: -3px; font-size: 10px; line-height: 16px; height: 16px; letter-spacing: .03em; } .call-bar .icon-btn[data-talking='true'] { color: #fff; border-color: #7fe0a8; background: radial-gradient(circle at 50% 30%, #2a9468, #14573d); box-shadow: 0 0 0 3px rgba(127, 224, 168, .45); }
+.mic-menu { position: absolute; z-index: 60; left: 0; top: calc(100% + 10px); width: min(300px, calc(100vw - 24px)); padding: 12px 14px; display: grid; gap: 8px; border-radius: 14px; text-align: left; color: var(--text); background: var(--surface); border: 1px solid var(--brass-line); box-shadow: 0 14px 34px rgba(0, 0, 0, .6); }
+.ptt-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; } .ptt-row .check { align-items: center; min-height: 44px; }
+.key-cap { min-width: 52px; padding: 0 12px; border-radius: 9px; font-size: 15px; font-weight: 600; white-space: nowrap; } .key-cap[data-picking='true'] { border-color: var(--brass-hi); box-shadow: 0 0 0 2px rgba(236, 212, 151, .5); }
+.ptt-help { font-size: 14px; line-height: 1.4; color: var(--dim); }
+@media (hover: none) and (pointer: coarse) { .key-cap, .if-keys { display: none; } } /* phones have no key to choose: hold the microphone button */
+.lobby .mic-menu { top: auto; bottom: calc(100% + 10px); } /* the lobby's bar sits at the bottom of the screen */
+@media (max-width: 700px) { .lobby .mic-split { position: static; } } /* so the menu lines up with the bar's left edge and stays on screen */
 
 /* ---- cards ---- */
 /* CHANGED: real cardboard. Off-white paper with the card image multiplied onto it (its white becomes the
@@ -405,6 +416,8 @@ video { display: block; width: 100%; height: 100%; object-fit: cover; } video.mi
   /* CHANGED: sideways phones have width to spare but no height: the call buttons stand in a column left of the table */
   .scorebar { position: relative; z-index: 5; } .scorebar .call-bar { position: absolute; left: 8px; top: calc(100% + 6px); flex-direction: column; gap: 6px; }
   .scorebar:has(.call-bar) + .felt-wrap .rim { margin-left: 46px; }
+  /* ADDED: in the column, the arrow hangs under the microphone and the menu opens to the right, above the table */
+  .scorebar .mic-split { flex-direction: column; } .scorebar .mic-arrow { width: 44px; min-height: 34px; padding: 12px 0 2px; margin: -12px 0 0; border-radius: 0 0 22px 22px; } .scorebar .mic-menu { left: calc(100% + 8px); top: 0; } .scorebar:has(.mic-menu) { z-index: 45; }
   .scorebar .join-call { width: 44px; padding: 0; border-radius: 50%; } .scorebar .join-call span { display: none; }
   .felt .video-btn { --size: 52px; }
   .player.top { top: 2px; } .player.bottom { bottom: 2px; left: 24%; } .status { bottom: 6px; left: 62%; } .avatar { width: 32px; height: 32px; } .trump { top: 8px; left: 30px; flex-direction: row; } .center { top: 50%; }
@@ -467,7 +480,7 @@ video { display: block; width: 100%; height: 100%; object-fit: cover; } video.mi
 /* ADDED: small sideways phones with the video: no room for the room code, so the scores and menu stay on screen */
 @media (max-height: 520px) and (max-width: 760px) { .with-music .table-id, .with-music .scores .mid span { display: none; } .with-music .side.us span:first-child::after { content: none; } .with-music .scores { gap: 4px; padding-inline: 4px; } .with-music .side { white-space: nowrap; column-gap: 5px; padding-inline: 0; } .with-music .scorebar { gap: 4px; } }
 /* ADDED: the narrowest phones during a call: tighter scores, so they stay on the same line as the call buttons */
-@media (max-width: 385px) and (min-height: 521px) {
+@media (max-width: 430px) and (min-height: 521px) { /* CHANGED: was 385px; the microphone arrow needs some room too */
   .bar-left:has([role='group']) ~ .scores { gap: 4px; padding-inline: 3px; } .bar-left:has([role='group']) ~ .scores .side { column-gap: 4px; padding-inline: 0; } .bar-left:has([role='group']) ~ .scores b { font-size: 20px; }
   .bar-left:has([role='group']) ~ .scores :is(span, small) { font-size: 13px; } .bar-left:has([role='group']) ~ .scores .mid { padding: 0 3px; }
 }
@@ -481,6 +494,9 @@ video { display: block; width: 100%; height: 100%; object-fit: cover; } video.mi
   /* sideways phones: a column right of the table, like the call buttons on the left */
   .watchers { position: absolute; right: 8px; top: 6px; flex-direction: column; width: 44px; margin: 0; } .watchers li { justify-content: center; } .watchers li > span:last-child { display: none; } .felt-wrap:has(.watchers) .rim { margin-right: 46px; }
 }
+/* ADDED: room for the microphone arrow during a call on the narrowest phones: the trick number without its label */
+@media (max-width: 385px) and (min-height: 521px) { .bar-left:has([role='group']) ~ .scores .mid span { display: none; } }
+@media (max-width: 430px) and (min-height: 521px) { .scorebar .mic-arrow { width: 30px; padding-right: 2px; } .game:has(.call-bar[role='group']) { --tn: 44px; } }
 /* Phones held upright with the video on screen: a lower, tighter table */
 @media (max-width: 620px) and (min-height: 521px) {
   .with-music .game { --card-w: 44px; } .with-music .hand-zone { --w: 54px; }

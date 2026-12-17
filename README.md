@@ -58,7 +58,7 @@ All environment variables are optional and described in [.env.example](.env.exam
 
 ## Voice and video calls
 
-Players and spectators can press **Start call** in the lobby or at the table, then switch their microphone and camera on or off. Up to four spectators can be in the call at once, because every person connects to every other; during a game they are shown next to the table. Tap a video to enlarge it. The host can turn calls off under *House rules*.
+Players and spectators can press **Start call** in the lobby or at the table, then switch their microphone and camera on or off. The arrow beside the microphone opens **Push to talk**: others then hear you only while you hold a key (V, or any key you choose) or the microphone button. A quick click on the microphone still mutes you. Up to four spectators can be in the call at once, because every person connects to every other; during a game they are shown next to the table. Tap a video to enlarge it. The host can turn calls off under *House rules*.
 
 - Sound and video travel directly between players, encrypted, and are never sent through or stored on the game server. Connecting directly means players' devices learn each other's internet addresses.
 - Browsers only allow calls on `https` addresses or `localhost`, so they do not work over a plain `http://YOUR-COMPUTER-IP` address.
