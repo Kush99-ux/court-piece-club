@@ -5,7 +5,9 @@ import { playSound } from './sound.js';
 import { Call } from './call.js';
 
 const tokenNow = () => storage.get('cpc-token', 'sessionStorage') || storage.get('cpc-token');
-const socket = io({ auth: (cb) => cb({ token: tokenNow() }), reconnectionDelayMax: 4000 });
+// CHANGED: autoConnect off. The socket connects once the page is listening (see useClub), otherwise a slow device
+// could miss the server's first message and stay on "Connecting to the club…".
+const socket = io({ auth: (cb) => cb({ token: tokenNow() }), reconnectionDelayMax: 4000, autoConnect: false });
 const roomInUrl = () => new URLSearchParams(location.search).get('room')?.toUpperCase() || '';
 
 function setUrl(code) {
@@ -117,6 +119,7 @@ export function useClub() {
       replaced: () => { isReplaced.current = true; call.current.stop(); setReplaced(true); },
     };
     Object.entries(on).forEach(([e, f]) => socket.on(e, f));
+    socket.connect(); // ADDED: only now, with every listener in place (does nothing if already connected)
     return () => Object.entries(on).forEach(([e, f]) => socket.off(e, f));
   }, [entered, exit, toast]);
 
