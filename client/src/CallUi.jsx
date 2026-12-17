@@ -39,11 +39,23 @@ export function Face({ person, club }) {
   );
 }
 
+/** ADDED: spectators who are in the call, shown beside the table so everyone knows who is listening. */
+export function CallWatchers({ club }) {
+  const { state } = club;
+  const inCall = state.spectators.filter((p) => state.call[p.id]);
+  if (!inCall.length) return null;
+  return (
+    <ul className="watchers" aria-label="Spectators in the call">
+      {inCall.map((p) => <li key={p.id} title={`${p.name} is watching`}><Face person={p} club={club} /><span>{p.name}{p.id === state.you && ' (you)'}</span></li>)}
+    </ul>
+  );
+}
+
 export function CallBar({ club }) {
   const { state, call } = club;
   const media = useCall(call);
   const others = Object.keys(state.call).filter((id) => id !== state.you).length;
-  if (!state.settings.calls || state.seat === null) return null;
+  if (!state.settings.calls) return null; // CHANGED: spectators can join too
   if (media.status !== 'active') {
     const joining = media.status === 'joining';
     return (

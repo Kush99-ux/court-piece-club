@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { copyText, Icon, IconButton, Logo, Modal, PrefButtons, Segmented } from './ui.jsx';
+import { copyText, Icon, IconButton, Logo, Modal, PrefButtons, Segmented, TeamNameForm } from './ui.jsx';
 import { MODES, Rules, SETTINGS } from './rules.jsx';
 import { CallBar, Face } from './CallUi.jsx';
 import { ChatPanel } from './Panels.jsx';
@@ -11,6 +11,7 @@ export default function Lobby({ club }) {
   const host = state.hostId === state.you;
   const me = seats[seat];
   const [moving, setMoving] = useState(null);
+  const [naming, setNaming] = useState(false); // ADDED
   const [rules, setRules] = useState(false);
   const link = `${location.origin}/?room=${code}`;
   const full = seats.every(Boolean);
@@ -74,7 +75,10 @@ export default function Lobby({ club }) {
         <section className="seats">
           {[0, 1].map((t) => (
             <div key={t} className={`team t${t}`}>
-              <h2>Team {t + 1}</h2>
+              {/* CHANGED: the team's own name; its members can change it */}
+              {naming && seat !== null && seat % 2 === t
+                ? <TeamNameForm name={state.teams[t]} plain={`Team ${t + 1}`} onSave={(name) => send('room:team', { name })} onCancel={() => setNaming(false)} />
+                : <h2>{state.teams[t]}{seat !== null && seat % 2 === t && <IconButton icon="pencil" label="Name your team" onClick={() => setNaming(true)} />}</h2>}
               <ul>
                 {[t, t + 2].map((i) => (
                   <li key={i} className={`slot ${seats[i] ? '' : 'empty'} ${moving === i ? 'moving' : ''}`}>
@@ -84,7 +88,12 @@ export default function Lobby({ club }) {
               </ul>
             </div>
           ))}
-          {state.spectators.length > 0 && <p className="watching">Watching: {state.spectators.map((p) => p.name).join(', ')}</p>}
+          {state.spectators.length > 0 && (
+            <div className="watching">{/* CHANGED: spectators in the call show their picture and microphone */}
+              <span>Watching:</span>
+              {state.spectators.map((p) => <span key={p.id} className="watcher">{state.call[p.id] && <Face person={p} club={club} />}{p.name}{p.id === state.you && ' (you)'}</span>)}
+            </div>
+          )}
         </section>
         <div className="start">
           <p role="status">{!full ? `Waiting for ${seats.filter((p) => !p).length} more` : allReady ? 'Everyone is ready' : `Waiting for ${waiting.map((p) => p.name).join(', ')}`}</p>

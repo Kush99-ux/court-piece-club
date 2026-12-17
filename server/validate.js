@@ -14,6 +14,7 @@ export function cleanText(value, max) {
 }
 
 export const cleanName = (v) => cleanText(v, 18);
+export const cleanTeamName = (v) => cleanText(v, 16); // ADDED
 export const cleanChat = (v) => cleanText(v, 200);
 
 const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';

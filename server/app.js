@@ -11,7 +11,8 @@ import { lookUp, videoIdOf } from './music.js';
 import { mergeSettings } from './settings.js';
 import { iceServerSource } from './turn.js'; // ADDED: STUN/TURN list, including renewed Cloudflare credentials
 import {
-  cleanChat, cleanCode, cleanName, cleanSignal, isSeat, newCode, newToken, playerIdOf, RateLimiter, REACTIONS, validToken,
+  cleanChat, cleanCode, cleanName, cleanSignal, cleanTeamName, // CHANGED: + cleanTeamName
+  isSeat, newCode, newToken, playerIdOf, RateLimiter, REACTIONS, validToken,
 } from './validate.js';
 
 const DIST = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'dist');
@@ -52,7 +53,7 @@ export function createApp(overrides = {}) {
   });
 
   const eventLimit = new RateLimiter(config.eventsPerSecond * 5, 5_000);
-  // Setting up a call sends a short burst of small messages to each of three players.
+  // Setting up a call sends a short burst of small messages to each of up to seven people.
   const signalLimit = new RateLimiter(400, 10_000);
   const chatLimit = new RateLimiter(config.chatPerTenSeconds, 10_000);
   const songLimit = new RateLimiter(10, 60_000);
@@ -149,6 +150,13 @@ export function createApp(overrides = {}) {
       if (socketId) emit(socketId, 'kicked', {});
     });
     on('room:ready', ({ ready }) => { current().setReady(id, ready === true); });
+    // ADDED: an empty name goes back to "Team 1" / "Team 2"
+    on('room:team', ({ name }) => {
+      const r = current();
+      if (typeof name !== 'string') bad('Invalid request');
+      if (!chatLimit.allow(`t:${id}`)) bad('You are renaming too quickly');
+      r.nameTeam(id, cleanTeamName(name));
+    });
     on('room:settings', (patch) => { current().updateSettings(id, patch); });
     on('room:start', () => { current().start(id); });
     on('room:lobby', () => { current().backToLobby(id); });

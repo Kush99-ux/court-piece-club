@@ -8,9 +8,11 @@ import * as engine from './engine.js';
 import { GameError } from './engine.js';
 import { botAction } from './bots.js';
 import { Music } from './music.js';
+import { SUIT_NAMES } from './cards.js'; // ADDED
 import { DEFAULT_SETTINGS, mergeSettings } from './settings.js';
 
 const BOT_NAMES = ['Ustad Bot', 'Begum Bot', 'Nawab Bot', 'Rani Bot', 'Munshi Bot', 'Sahib Bot', 'Chacha Bot'];
+const CALL_SPECTATORS = 4; // ADDED: every person in a call connects to every other, so more would strain phones
 const deny = (m) => { throw new GameError(m); };
 
 export class Room {
@@ -21,6 +23,7 @@ export class Room {
     this.seats = [null, null, null, null];
     this.hostId = null;
     this.settings = { ...DEFAULT_SETTINGS };
+    this.teamNames = ['', '']; // ADDED: chosen by the teams; empty means "Team 1" / "Team 2"
     this.match = null;
     this.votes = new Set();
     this.kicked = new Set();
@@ -157,9 +160,27 @@ export class Room {
     const seat = this.seatOf(id);
     if (seat === null) return;
     if (!this.settings.spectators) deny('Spectators are turned off in this room');
+    if (this.callSpectators() >= CALL_SPECTATORS) this.call.delete(id); // CHANGED: stays in the call if there is room
     this.seats[seat] = null;
-    this.call.delete(id);
     this.people.get(id).ready = false;
+    this.sync();
+  }
+
+  // ADDED: both members of a team may rename it, in the lobby or during a game.
+  teamName(t) { return this.teamNames[t] || `Team ${t + 1}`; }
+
+  nameTeam(id, name) {
+    const seat = this.seatOf(id);
+    if (seat === null) deny('Only team members can name their team');
+    const t = engine.teamOf(seat);
+    const same = (a, b) => a.toLowerCase() === b.toLowerCase();
+    if (same(name, `Team ${t + 1}`)) name = '';
+    if (name && (same(name, this.teamName(1 - t)) || same(name, `Team ${2 - t}`))) deny('The other team has that name');
+    if (name === this.teamNames[t]) return;
+    const before = this.teamName(t);
+    this.teamNames[t] = name;
+    this.notice(`${this.people.get(id).name} renamed ${before} to ${this.teamName(t)}`);
+    this.touch();
     this.sync();
   }
 
@@ -295,15 +316,21 @@ export class Room {
     else {
       engine.startRound(this.match);
       this.votes.clear();
+      // ADDED
+      const { tieBreak, trump, turn } = this.match;
+      if (tieBreak) this.notice(`Two rounds each! Tie-break: ${SUIT_NAMES[trump]} drawn as trump, ${this.people.get(this.seats[turn]).name} leads`);
     }
   }
 
   // ---- voice and video ----------------------------------------------------------------------
-  // Sound and pictures go directly between players. The server only introduces them.
+  // Sound and pictures go directly between people. The server only introduces them.
+
+  callSpectators() { return [...this.call.keys()].filter((id) => this.seatOf(id) === null).length; } // ADDED
 
   joinCall(id, { mic, cam }) {
     if (!this.settings.calls) deny('The host turned calls off for this room');
-    if (this.seatOf(id) === null) deny('Only seated players can join the call');
+    // CHANGED: spectators may join too (they never see hidden cards, so they cannot give any away), up to a limit
+    if (this.seatOf(id) === null && !this.call.has(id) && this.callSpectators() >= CALL_SPECTATORS) deny(`Only ${CALL_SPECTATORS} spectators can be in the call at once`);
     const session = crypto.randomUUID();
     this.call.set(id, { session, mic, cam });
     this.touch();
@@ -456,6 +483,7 @@ export class Room {
       code: this.code, you: id, seat, hostId: this.hostId, settings: this.settings,
       seats: this.seats.map((s) => person(s) ?? null),
       spectators: [...this.people.keys()].filter((p) => this.seatOf(p) === null).map(person),
+      teams: [0, 1].map((t) => this.teamName(t)), // ADDED
       game: this.match && engine.viewFor(this.match, seat),
       call: Object.fromEntries(this.call),
       music: this.music.view(),
@@ -469,6 +497,8 @@ export class Room {
   }
 
   sync() {
+    // ADDED: in the lobby, a team nobody is left in goes back to its plain name.
+    if (!this.inGame) for (const t of [0, 1]) if (![t, t + 2].some((s) => this.seats[s] && !this.people.get(this.seats[s]).bot)) this.teamNames[t] = '';
     this.schedule();
     for (const p of this.people.values()) if (p.socketId) this.emit(p.socketId, 'state', this.stateFor(p.id));
   }
