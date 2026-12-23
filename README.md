@@ -4,7 +4,7 @@ Real-time multiplayer Court Piece (Rang, Coat Pees) for four friends on four dev
 
 Modes: Single Sir, Double Sir and Hidden Trump. See [docs/RULES.md](docs/RULES.md) for exact rules, settings and assumptions.
 
-Each player at the table has a small hand beside their avatar. Anyone in the room can click it at any time to pat that player on the back: everyone sees the avatar get patted and hears it.
+Every player at the table has a small hand in a circle beside their avatar. Each player can click only their own hand, at any time: everyone sees it light up, sees that player's avatar get patted and hears a clap. The clap is `client/public/sounds/pat.*`; to use a different sound, run `node scripts/import-pat-sound.mjs path/to/sound.mp3` (after `npm install --no-save ffmpeg-static`).
 
 ## Run it locally
 

@@ -107,9 +107,9 @@ const PLAYED = {
 };
 const FLIGHT = { duration: 0.42, ease: [0.2, 0.8, 0.3, 1] };
 
-// ADDED: a pat squashes the avatar down a little twice, in time with the two taps of the pat sound.
-const PAT_SQUISH = { scaleY: [1, 0.9, 1.02, 0.92, 1], scaleX: [1, 1.05, 0.99, 1.04, 1] };
-const PAT_TIMING = { duration: 0.42, times: [0, 0.08, 0.26, 0.42, 1], ease: 'easeOut' };
+// ADDED: a pat squashes the avatar down a little, once, landing with the clap.
+const PAT_SQUISH = { scaleY: [1, 0.88, 1.03, 1], scaleX: [1, 1.06, 0.99, 1] };
+const PAT_TIMING = { duration: 0.4, times: [0, 0.12, 0.45, 1], ease: 'easeOut' };
 
 function Player({ club, person, place, seat, game: g, seconds, reactions, count, pats, onPat, you }) { // CHANGED: + count, pats, onPat, you
   const active = g.turn === seat;
@@ -121,19 +121,20 @@ function Player({ club, person, place, seat, game: g, seconds, reactions, count,
     const run = animate(ringRef.current, PAT_SQUISH, PAT_TIMING);
     return () => run.stop();
   }, [pat?.key]); // eslint-disable-line react-hooks/exhaustive-deps
-  const patLabel = seat === you ? 'Pat yourself on the back' : `Pat ${person.name} on the back`; // ADDED
+  const mine = seat === you; // ADDED: only your own hand can be clicked
   return (
     <div className={`player ${place} ${active ? 'active' : ''} ${person.online ? '' : 'away'}`}>
-      <div className="face-wrap">{/* ADDED: holds the avatar and the hand beside it, so only the avatar is patted */}
+      <div className="face-wrap">{/* ADDED: the player's hand in its own circle, then the avatar, side by side */}
+        {/* ADDED: every player has a hand beside their avatar, but only your own can be clicked, at any time.
+            Everyone sees it light up and the pat on that player's avatar. Other players' hands are only shown. */}
+        {(mine
+          ? <button type="button" className={`pat-btn ${pat ? 'lit' : ''}`} aria-label="Pat" title="Pat (everyone sees it)" onClick={onPat}><Icon name="hand" /></button>
+          : <span className={`pat-btn other ${pat ? 'lit' : ''}`} role="img" aria-label={`${person.name}’s hand`}><Icon name="hand" /></span>)}
         <div className="ring" data-seat={seat} ref={ringRef}>{/* CHANGED: data-seat marks where dealt cards fly to and from (+ ref) */}
           <Face person={person} club={club} />
           {active && seconds !== null && <i className={seconds < 6 ? 'clock low' : 'clock'}>{Math.ceil(seconds)}</i>}
+          {pat && <span key={pat.key} className="pat-hand" aria-hidden="true"><Icon name="hand" /></span>/* ADDED */}
         </div>
-        {/* ADDED: the hand in a circle. Anyone can click it at any time; everyone sees the pat and hears it. */}
-        <button type="button" className={`pat-btn ${pat ? 'lit' : ''}`} aria-label={patLabel} title={patLabel} onClick={() => onPat(seat)}>
-          <Icon name="hand" />
-        </button>
-        {pat && <span key={pat.key} className="pat-hand" aria-hidden="true"><Icon name="hand" /></span>/* ADDED */}
       </div>
       <div className="plate">
         <b>{person.name}</b>
@@ -278,10 +279,10 @@ export default function Table({ club }) {
   useTableSounds(state);
   // ADDED: clicks on a hand closer together than this are ignored, which keeps everyone under the server's limit
   const patAt = useRef(0);
-  const patSeat = (s) => {
+  const patSelf = () => {
     if (Date.now() - patAt.current < 700) return;
     patAt.current = Date.now();
-    send('pat', { seat: s });
+    send('pat');
   };
   useCelebrations(state); // ADDED
   // ADDED: shuffle and per-card flicks, scheduled in step with the deal animation (cancelled if it is replaced)
@@ -347,7 +348,7 @@ export default function Table({ club }) {
             {/* CHANGED: printed on the felt, e.g. "Hearts are trump" */}
             <span>{g.indicator ? 'Your hidden trump' : g.hiddenCard ? 'Trump is hidden' : g.trump ? `${SUIT_NAMES[g.trump]} ${g.tieBreak ? 'drawn as' : 'are'} trump` : 'Trump not chosen yet'}</span>
           </div>
-          {seats.map((p, i) => <Player key={i} club={club} person={p} place={placeOf(i)} seat={i} game={g} seconds={seconds} reactions={reactions} count={g.counts[i] - deal.pendingCount(i)} pats={pats} onPat={patSeat} you={seat} />)}{/* CHANGED: + count, pats, onPat, you */}
+          {seats.map((p, i) => <Player key={i} club={club} person={p} place={placeOf(i)} seat={i} game={g} seconds={seconds} reactions={reactions} count={g.counts[i] - deal.pendingCount(i)} pats={pats} onPat={patSelf} you={seat} />)}{/* CHANGED: + count, pats, onPat, you */}
           <CentreDeck run={deal.run} phase={g.phase} />{/* ADDED: the deck in the middle while dealing and while trump is chosen */}
           <div className="center" ref={centerRef}>
             {/* CHANGED: a small neat stack of backs with printed text, e.g. "3 in the pile" */}

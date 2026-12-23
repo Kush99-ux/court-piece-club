@@ -44,7 +44,9 @@ const BANKS = {
 };
 
 fs.mkdirSync(out, { recursive: true });
-const manifest = { source: 'Kenney Casino Audio (https://kenney.nl/assets/casino-audio), CC0 1.0', banks: {} };
+// CHANGED: banks added by other scripts (such as "pat" from import-pat-sound.mjs) are kept
+const old = fs.existsSync(path.join(out, 'manifest.json')) ? JSON.parse(fs.readFileSync(path.join(out, 'manifest.json'), 'utf8')) : {};
+const manifest = { ...old, source: 'Kenney Casino Audio (https://kenney.nl/assets/casino-audio), CC0 1.0', banks: { ...old.banks } };
 let bytes = 0;
 for (const [bank, { files: list, seconds }] of Object.entries(BANKS)) {
   if (!list.length) { console.warn(`No files found for "${bank}"; the game will use its soft stand-in for it.`); continue; }

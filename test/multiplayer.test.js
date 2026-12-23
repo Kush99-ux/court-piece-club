@@ -444,19 +444,15 @@ test('names and chat are sanitised, and chat and reactions reach everyone', asyn
 });
 
 // ADDED
-test('pats: anyone in the room can pat a seated player, everyone is told, and floods are refused', async (t) => {
+test('pats: each player pats with their own hand, everyone is told, spectators cannot, floods are refused', async (t) => {
   const { begin, client } = await club(t);
   const { ps, code } = await begin();
   const watcher = await client('Esha');
   await watcher.ok('room:join', { code, name: 'Esha' });
-  await ps[0].ok('pat', { seat: 2 });
-  await Promise.all([...ps, watcher].map((c) => c.until((x) => x.got('pat', (p) => p.seat === 2 && p.by === 0 && p.from === ps[0].session.id))));
-  await watcher.ok('pat', { seat: 0 });
-  await ps[0].until((x) => x.got('pat', (p) => p.seat === 0 && p.by === null));
-  await ps[1].ok('pat', { seat: 1 }); // patting yourself is allowed
-  await ps[1].denied('pat', { seat: 7 }, /Pick a player/);
-  await ps[1].denied('pat', {}, /Pick a player/);
-  const replies = await Promise.all(Array.from({ length: 20 }, () => ps[3].send('pat', { seat: 0 })));
+  await ps[2].ok('pat', { seat: 0 }); // any seat sent along is ignored: it is always the sender's own
+  await Promise.all([...ps, watcher].map((c) => c.until((x) => x.got('pat', (p) => p.seat === 2 && p.from === ps[2].session.id))));
+  await watcher.denied('pat', {}, /Only players/);
+  const replies = await Promise.all(Array.from({ length: 20 }, () => ps[3].send('pat')));
   assert.ok(replies.some((r) => !r.ok && /Slow down/.test(r.error)));
 });
 

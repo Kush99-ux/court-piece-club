@@ -275,29 +275,27 @@ video { display: block; width: 100%; height: 100%; object-fit: cover; } video.mi
 .active .ring { box-shadow: 0 0 0 2px rgba(255, 218, 150, .35), 0 0 22px 8px rgba(255, 196, 110, .42), 0 2px 6px rgba(0, 0, 0, .55); }
 .clock { position: absolute; right: -8px; bottom: -4px; min-width: 25px; height: 25px; border-radius: 13px; background: var(--ivory); color: #2b1a08; font: 700 13px/25px var(--body); text-align: center; box-shadow: 0 0 0 1.5px var(--brass); } /* CHANGED: brass edge */
 .clock.low { background: #d8414c; color: #fff; }
-/* ADDED: the pat hand. A small leather disc with a brass edge on the avatar's outer top corner, away from the name
-   plate and the cards in the middle (the clock and microphone badges use the bottom corners). It glows gold while a pat shows, and an ivory hand taps the avatar
-   twice, in time with the sound, while the avatar squashes down a little (Motion, see Player in Table.jsx). */
-.face-wrap { position: relative; flex: none; }
+/* ADDED: the pat hand. Its own small leather circle with a brass edge, just left of the avatar. It glows gold while
+   a pat shows, and an ivory hand pats the avatar once, landing with the clap, while the avatar squashes down a
+   little (Motion, see Player in Table.jsx). Other players' hands are only shown, a little dimmer. */
+.face-wrap { position: relative; flex: none; display: flex; align-items: center; gap: 6px; }
 .ring { transform-origin: 50% 100%; }
-.pat-btn { position: absolute; z-index: 5; left: -11px; top: -6px; width: 24px; height: 24px; min-height: 0; padding: 0; border: 0; border-radius: 50%; display: grid; place-items: center; cursor: pointer;
-  background: radial-gradient(circle at 35% 30%, var(--leather-hi), var(--leather) 70%); color: #f1dca6; box-shadow: 0 0 0 1.5px var(--brass), 0 2px 4px rgba(0, 0, 0, .5); transition: transform .15s, background .2s, color .2s, box-shadow .2s; }
-.player.right .pat-btn { left: auto; right: -11px; }
+.pat-btn { position: relative; flex: none; width: 30px; height: 30px; min-height: 0; padding: 0; border: 0; border-radius: 50%; display: grid; place-items: center; cursor: pointer;
+  background: radial-gradient(circle at 35% 30%, var(--leather-hi), var(--leather) 70%); color: #f1dca6; box-shadow: 0 0 0 1.5px var(--brass), 0 2px 4px rgba(0, 0, 0, .5); transition: transform .15s, background .2s, color .2s, box-shadow .2s, opacity .2s; }
 .pat-btn::before { content: ''; position: absolute; inset: -6px; border-radius: 50%; } /* a bigger target for fingers */
-.pat-btn .icon { width: 14px; height: 14px; stroke-width: 2; }
-.pat-btn:hover { transform: scale(1.12); color: var(--brass-hi); }
-.pat-btn:active { transform: scale(.9); }
+.pat-btn .icon { width: 17px; height: 17px; stroke-width: 2; }
+button.pat-btn:hover { transform: scale(1.1); color: var(--brass-hi); }
+button.pat-btn:active { transform: scale(.9); }
 .pat-btn:focus-visible { outline: 2px solid var(--brass-hi); outline-offset: 2px; }
-.pat-btn.lit { background: radial-gradient(circle at 35% 30%, #fff1c4, #e3b352 75%); color: #3a2408; box-shadow: 0 0 0 1.5px #fff0c2, 0 0 14px 5px rgba(255, 200, 95, .6); animation: pat-pop .42s ease-out; }
-@keyframes pat-pop { 30% { transform: scale(1.28); } }
+.pat-btn.other { cursor: default; opacity: .7; }
+.pat-btn.lit { opacity: 1; background: radial-gradient(circle at 35% 30%, #fff1c4, #e3b352 75%); color: #3a2408; box-shadow: 0 0 0 1.5px #fff0c2, 0 0 14px 5px rgba(255, 200, 95, .6); animation: pat-pop .42s ease-out; }
+@keyframes pat-pop { 30% { transform: scale(1.25); } }
 .pat-hand { position: absolute; z-index: 6; left: 50%; top: -16px; width: 30px; height: 30px; margin-left: -15px; pointer-events: none; color: #fff3d6; filter: drop-shadow(0 2px 3px rgba(0, 0, 0, .65)); animation: pat-tap 1.1s ease-out forwards; }
 .pat-hand .icon { width: 100%; height: 100%; stroke-width: 2.2; fill: rgba(255, 233, 190, .35); }
 @keyframes pat-tap {
   from { opacity: 0; transform: translateY(-12px) rotate(-18deg); }
-  4% { opacity: 1; transform: translateY(4px) rotate(-8deg); }
-  10% { transform: translateY(-5px) rotate(-14deg); }
-  17% { transform: translateY(4px) rotate(-8deg); }
-  30% { transform: translateY(-2px) rotate(-12deg); }
+  5% { opacity: 1; transform: translateY(4px) rotate(-8deg); }
+  22% { transform: translateY(-3px) rotate(-12deg); }
   75% { opacity: 1; }
   to { opacity: 0; transform: translateY(-8px) rotate(-12deg); }
 }
@@ -450,9 +448,9 @@ video { display: block; width: 100%; height: 100%; object-fit: cover; } video.mi
 }
 /* CHANGED: removed the .sweep rule (that animation is gone). Motion follows the same setting via MotionConfig. */
 /* ADDED: a smaller pat hand where the avatars are smaller */
-@media (max-width: 620px), (max-height: 520px) { .pat-btn { width: 20px; height: 20px; left: -9px; top: -4px; } .player.right .pat-btn { left: auto; right: -9px; } .pat-btn .icon { width: 12px; height: 12px; } .pat-hand { width: 24px; height: 24px; margin-left: -12px; top: -13px; } }
-/* ADDED: short landscape screens: the left player's hand stays off the trump disc above it, and the top player's off the rim */
-@media (max-height: 520px) { .player.left .pat-btn { left: auto; right: -9px; } .player.top .pat-btn { top: 0; left: -17px; } }
+@media (max-width: 620px), (max-height: 520px) { .face-wrap { gap: 4px; } .pat-btn { width: 24px; height: 24px; } .pat-btn .icon { width: 14px; height: 14px; } .pat-hand { width: 24px; height: 24px; margin-left: -12px; top: -13px; } }
+/* ADDED: short landscape screens: a left player with a hand sits a little lower, so the hand clears the trump disc above */
+@media (max-height: 520px) { .player.left:has(.pat-btn) { margin-top: 12px; } }
 @media (prefers-reduced-motion: reduce) { *, *::before { animation-duration: .01ms !important; animation-delay: 0s !important; transition: none !important; } html { scroll-behavior: auto; } }
 
 /* ---- music: YouTube's player needs at least 200 x 200 px and nothing on top of it, so the page makes room ---- */

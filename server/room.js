@@ -416,10 +416,11 @@ export class Room {
 
   react(id, emoji) { this.broadcast('reaction', { from: id, seat: this.seatOf(id), emoji }); }
 
-  // ADDED: anyone in the room, players and spectators, can pat a seated player (bots included) at any time.
-  pat(id, seat) {
-    if (!this.seats[seat]) deny('Nobody is sitting there');
-    this.broadcast('pat', { from: id, by: this.seatOf(id), seat });
+  // ADDED: a player pats their own avatar with the hand beside it, at any time. Everyone sees and hears it.
+  pat(id) {
+    const seat = this.seatOf(id);
+    if (seat === null) deny('Only players at the table have a hand to pat with');
+    this.broadcast('pat', { from: id, seat });
   }
 
   broadcast(event, payload) {

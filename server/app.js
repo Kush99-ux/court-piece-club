@@ -177,11 +177,8 @@ export function createApp(overrides = {}) {
       if (!chatLimit.allow(`r:${id}`)) bad('Too many reactions');
       r.react(id, emoji);
     });
-    // ADDED: a pat on the back for the player in `seat`, which everyone in the room sees and hears.
-    on('pat', ({ seat }) => {
-      if (!isSeat(seat)) bad('Pick a player to pat');
-      current().pat(id, seat);
-    }, patLimit);
+    // ADDED: a player's pat (the hand beside their own avatar), which everyone in the room sees and hears.
+    on('pat', () => { current().pat(id); }, patLimit);
     // Adding a song waits for YouTube, so the room is checked again before anything changes.
     socket.on('music:add', async (payload, ack) => {
       const reply = typeof ack === 'function' ? ack : () => {};

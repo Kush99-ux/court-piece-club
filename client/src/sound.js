@@ -5,7 +5,7 @@
 //   deal     a short flick for every card dealt, timed to the moment it leaves the deck
 //   place    a card landing on the felt when it is played
 //   sweep    the trick being collected
-// ADDED: a pat on the back (when a player's hand button is clicked) is synthesized, see SOUNDS.pat.
+// ADDED: pat      a clap, when a player clicks the hand beside their avatar (scripts/import-pat-sound.mjs)
 // The files are fetched as soon as the page opens and decoded on the first tap (browsers only allow sound
 // after one). Until the sample files are added, soft synthesized stand-ins are used, so the game is never
 // silent. Turn, win and lose stay short synthesized cues, kept subtle. Everything respects the sound on/off
@@ -140,8 +140,8 @@ const SOUNDS = {
   win: () => [523, 659, 784, 1046].forEach((f, i) => tone(f, i * 0.11, 0.45, 0.026, 'triangle')),
   lose: () => [392, 330, 262].forEach((f, i) => tone(f, i * 0.14, 0.42, 0.024, 'triangle')),
   chat: () => tone(880, 0, 0.12, 0.02),
-  // ADDED: a pat on the back, two soft taps: a low thump of the palm and a short slap of skin on top
-  pat: () => [0, 0.15].forEach((t, i) => {
+  // ADDED: the clap from sounds/pat.*; until it has loaded, two soft synthesized taps (a low thump and a short slap)
+  pat: () => sample('pat', { rate: jitter(0.03), volume: 0.8 }) || [0, 0.15].forEach((t, i) => {
     const soft = i ? 0.75 : 1;
     thump(t, 0.11, 0.16 * soft);
     noise(t, 0.08, 0.5 * soft * jitter(0.1), 520 * jitter(0.08), 0.8);
