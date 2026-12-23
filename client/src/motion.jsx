@@ -1,8 +1,8 @@
 // ADDED: whole file. Card animations built on Motion (https://motion.dev). Only transform and opacity
 // are animated, so the browser can run them on the graphics card and they stay smooth on phones.
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { animate, motion, useAnimate, useMotionValue, useReducedMotion, useTransform } from 'motion/react';
-import { CardBack, CardFace } from './Card.jsx';
+import { animate, AnimatePresence, motion, useAnimate, useMotionValue, useReducedMotion, useTransform } from 'motion/react';
+import { CardBack, CardFace, cardName, Suit } from './Card.jsx'; // CHANGED: + cardName, Suit
 
 /**
  * Follows the server's deal clock. Card i leaves the dealer at t0 + i * cardMs and lands flightMs later,
@@ -19,7 +19,7 @@ export function useDeal(state) {
     const n = deal.cards.length;
     const total = leadMs + n * cardMs + flightMs;
     // t0 = when the first card leaves the deck, in this device's clock (after the shuffle). -Infinity: already finished.
-    runRef.current = { key, n, cardMs, flightMs, leadMs, from: deal.from, t0: left > 0 ? state.receivedAt - (total - left) + leadMs : -Infinity };
+    runRef.current = { key, n, cardMs, flightMs, leadMs, kind: deal.kind, from: deal.from, t0: left > 0 ? state.receivedAt - (total - left) + leadMs : -Infinity };
   }
   const run = key ? runRef.current : null;
   const [now, setNow] = useState(Date.now);
@@ -31,22 +31,28 @@ export function useDeal(state) {
     else landed = Math.min(run.n, Math.max(0, Math.floor((now - run.t0 - run.flightMs) / run.cardMs) + 1));
   }
 
+  // ADDED: the three cards of a random trump are being turned over; the rest of the deck goes out after that
+  const opening = run?.kind === 'opened' && now < run.t0;
+
   useEffect(() => {
     if (!run || landed >= run.n) return undefined;
-    const next = run.t0 + landed * run.cardMs + run.flightMs; // when the next card lands
+    const next = opening ? run.t0 : run.t0 + landed * run.cardMs + run.flightMs; // when the next card lands
     const t = setTimeout(() => setNow(Date.now()), Math.max(0, next - Date.now()) + 5);
     return () => clearTimeout(t);
-  }, [run, landed]);
+  }, [run, landed, opening]); // CHANGED: + opening
 
   const pending = run ? deal.cards.slice(landed) : [];
   return {
     run,
     animated: !!run && run.t0 !== -Infinity,
     dealing: !!run && landed < run.n,
+    opening, // ADDED
+    pendingPicks: pending.filter((d) => d.pick).length, // ADDED: unseen cards still on their way to the middle
     // cards still in the air: not yet in a hand or a card count
     pendingCount: (seat) => pending.filter((d) => d.seat === seat).length,
     pendingIds: new Set(pending.filter((d) => d.card).map((d) => d.card.id)),
-    dealtIds: new Set(run && run.t0 !== -Infinity ? deal.cards.filter((d) => d.card).map((d) => d.card.id) : []),
+    // CHANGED: + the three opened cards, which join the caller's hand as the deal goes on
+    dealtIds: new Set(run && run.t0 !== -Infinity ? [...deal.cards.map((d) => d.card), ...(run.kind === 'opened' ? g.opened?.cards ?? [] : [])].filter(Boolean).map((c) => c.id) : []),
   };
 }
 
@@ -78,7 +84,9 @@ export function DealLayer({ run, cards, me }) {
       const el = s === me && hand ? hand : seatEl(s);
       return el ? centre(el) : centre(from);
     });
-    setSpots({ from: centre(from), to });
+    const size = from.offsetWidth || 1;
+    const picks = [...document.querySelectorAll('[data-pick]')].map((el) => ({ ...centre(el), scale: el.offsetWidth / size })); // ADDED: where the unseen cards lie, and how big
+    setSpots({ from: centre(from), to, picks });
   }, [run, me]);
   if (reduce || !spots || run.t0 === -Infinity) return null; // CHANGED: + reduce
 
@@ -88,14 +96,15 @@ export function DealLayer({ run, cards, me }) {
       {cards.map((d, i) => {
         const leave = run.t0 + i * run.cardMs;
         if (leave + run.flightMs <= now) return null; // landed already
-        const to = spots.to[d.seat];
+        const pick = d.pick && spots.picks[i - cards.findIndex((c) => c.pick)]; // ADDED
+        const to = pick || spots.to[d.seat];
         const mine = !!d.card;
         const base = { delay: Math.max(0, leave - start) / 1000, duration: run.flightMs / 1000 };
         const lift = { ...base, times: [0, 0.45, 1], ease: 'easeOut' };
         return (
           <motion.div key={i} className="deal-card" style={{ left: spots.from.x, top: spots.from.y }}
             initial={{ x: 0, y: 0, opacity: 0, scale: 1, rotate: DECK_TILT }}
-            animate={{ x: to.x - spots.from.x, y: to.y - spots.from.y, opacity: 1, scale: [1, 1.16, mine ? 1 : 0.55], rotate: 0 }}
+            animate={{ x: to.x - spots.from.x, y: to.y - spots.from.y, opacity: 1, scale: [1, 1.16, pick ? pick.scale : mine ? 1 : 0.55], rotate: 0 }}
             transition={{
               x: { ...base, ease: [0.25, 0.7, 0.45, 1] }, // CHANGED: different easing on each axis gives a curve
               y: { ...base, ease: [0.55, 0.15, 0.6, 1] },
@@ -119,8 +128,10 @@ export function DealLayer({ run, cards, me }) {
  * (offset shadows) so it looks thick, and it gets thinner as each card leaves it. It stays while the caller
  * chooses trump (47 cards) and disappears once the last card has been dealt. It keeps its own clock, so only
  * this small piece redraws as cards leave.
+ * CHANGED: `rest` is how many cards stay in the deck after this deal (the server says). `away` fades the deck out
+ * while the three cards of a random trump lie in its place.
  */
-export function CentreDeck({ run, phase }) {
+export function CentreDeck({ run, rest, away }) {
   const [now, setNow] = useState(Date.now);
   const n = run?.n ?? 0;
   let gone = 0; // cards that have left the deck in the current deal
@@ -136,18 +147,55 @@ export function CentreDeck({ run, phase }) {
     return () => clearTimeout(t);
   }, [run, gone, n]);
 
-  const left = (n === 5 ? 52 : n) - gone; // the first deal starts from a full deck; the second from what is left
-  if (!run || left <= 0 || (phase !== 'trump' && gone >= n)) return null;
+  const left = rest + n - gone; // CHANGED: works for every kind of deal
+  if (!run || left <= 0) return null;
   const layers = Math.max(1, Math.round((left / 52) * 12));
   const edges = Array.from({ length: layers }, (_, i) => `${((i + 1) * 0.3).toFixed(1)}px ${((i + 1) * 0.7).toFixed(1)}px 0 ${i % 2 ? '#cfc5ae' : '#efe7d4'}`);
   return (
-    <div className="deck-spot" role="img" aria-label={`Deck, ${left} ${left === 1 ? 'card' : 'cards'}`}>
+    <div className={`deck-spot ${away ? 'away' : ''}`} role="img" aria-hidden={away} aria-label={`Deck, ${left} ${left === 1 ? 'card' : 'cards'}`}>
       <div className="deck" style={{ rotate: `${DECK_TILT}deg` }}>
         <div className="deck-edges" style={{ boxShadow: [...edges, `0 ${layers + 6}px 16px rgba(0, 0, 0, 0.5)`].join(', ') }} />
         <div className="deck-top" data-deck-top><CardBack /></div>
       </div>
       <p className="deck-label">Deck · {left} {left === 1 ? 'card' : 'cards'}</p>
     </div>
+  );
+}
+
+/**
+ * ADDED: opening a random trump. Three cards nobody has seen lie face down in the middle and the caller taps one.
+ * Then all three turn over for the caller, who keeps them; everyone else sees only the suit of the picked one.
+ * `waiting` is how many of the three are still flying in. Each place exists from the start of the deal, so the
+ * flying cards know where to land.
+ */
+export function TrumpOpen({ game: g, waiting, mine, canPick, onPick }) {
+  const [tapped, setTapped] = useState(null);
+  const tap = async (i) => {
+    if (!canPick || tapped !== null) return;
+    setTapped(i);
+    const reply = await onPick(i);
+    if (!reply?.ok) setTapped(null);
+  };
+  const Tag = mine ? motion.button : motion.div;
+  return (
+    <motion.div className={`open-trump ${canPick && tapped === null ? 'ready' : ''}`} role="group" aria-label="Three unseen cards"
+      exit={{ opacity: 0, y: mine ? 60 : 0, scale: 0.85, transition: { duration: 0.28, ease: 'easeIn' } }}>
+      {[0, 1, 2].map((i) => {
+        const chosen = (g.opened?.index ?? tapped) === i;
+        const card = g.opened?.cards?.[i];
+        const up = !!card || (!!g.opened && chosen);
+        const front = card ? <div className={`card ${chosen ? 'trump-card' : ''}`}><CardFace card={card} /></div>
+          : up ? <div className="card suit-card trump-card"><Suit s={g.trump} /></div> : <CardBack />;
+        return (
+          <Tag key={i} data-pick={i} className="open-card" style={{ visibility: i < 3 - waiting ? 'visible' : 'hidden' }}
+            {...(mine ? { type: 'button', 'aria-disabled': !canPick, 'aria-label': card ? cardName(card) : `Unseen card ${i + 1} of 3`, onClick: () => tap(i) } : {})}
+            initial={false} animate={{ y: chosen ? -14 : 0 }} whileHover={canPick && tapped === null ? { y: -8 } : undefined}
+            transition={{ duration: 0.25, ease: 'easeOut' }}>
+            <FlipCard faceUp={up} front={front} back={<CardBack />} />
+          </Tag>
+        );
+      })}
+    </motion.div>
   );
 }
 

@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'; // CHANGED: + useLayoutEffect
 import { animate, AnimatePresence, motion, useReducedMotion } from 'motion/react'; // ADDED (CHANGED: + animate, useReducedMotion)
 import { Card, CardBack, CardFace, cardName, sortHand, Suit, SUIT_NAMES } from './Card.jsx';
-import { CentreDeck, CountUp, DealLayer, FlipCard, useDeal } from './motion.jsx'; // ADDED (CHANGED: + CentreDeck)
+import { CentreDeck, CountUp, DealLayer, FlipCard, TrumpOpen, useDeal } from './motion.jsx'; // ADDED (CHANGED: + CentreDeck, TrumpOpen)
 import { celebrate } from './celebrate.js'; // ADDED
 import { Icon, IconButton, Modal, PrefButtons, Segmented, TeamNameForm, toggleFullscreen, useCountdown } from './ui.jsx'; // CHANGED: + Segmented, Icon
 import { CallBar, CallWatchers, Face } from './CallUi.jsx';
@@ -183,7 +183,6 @@ function Hand({ state, send, deal }) { // CHANGED: + deal
         {viewOnly && <WatchPicker state={state} send={send} />/* ADDED: whose cards these are, and switching between rounds */}
         {chosen && playable(chosen) && <button className="primary" onClick={() => commit(chosen.id)}>{hiding ? `Hide ${cardName(chosen)} as trump` : `Play ${cardName(chosen)}`}</button>}
         {g.canReveal && !deal.dealing && <button onClick={() => send('game:reveal')}>{g.caller === state.seat ? 'Show the trump' : 'Ask to see trump'}</button>}
-        {g.canRedeal && !deal.dealing && <button onClick={() => send('game:redeal')}>Ask for a redeal</button>}
       </div>
       <div className="hand" ref={handRef} style={{ '--n': cards.length, '--card-w': `${row.w}px` }}>{/* CHANGED: + --card-w */}
         <span className="hand-probe" aria-hidden="true" />{/* ADDED: measures the card width the CSS wants */}
@@ -273,12 +272,14 @@ function Result({ club, close }) {
   );
 }
 
-function statusLine({ game: g, seats, seat, settings }, dealing) { // CHANGED: + dealing
+function statusLine({ game: g, seats, seat, settings }, { dealing, opening }) { // CHANGED: + dealing, opening
   const mine = g.turn === seat;
+  if (opening) return 'Opening the trump'; // ADDED
   if (dealing) return `${seats[g.deal.from].name} is dealing`; // ADDED
+  if (g.phase === 'open') return mine ? 'Pick a card. Its suit is trump' : `${seats[g.caller].name} is opening a random trump`; // ADDED
   if (g.phase === 'trump') {
     if (!mine) return `${seats[g.caller].name} is choosing trump`;
-    return settings.mode === 'hidden' ? 'Pick a card to hide as trump' : 'Choose the trump suit';
+    return settings.mode === 'hidden' ? 'Pick a card to hide' : 'Choose the trump suit';
   }
   if (g.phase === 'trick') {
     const { winner, collected } = g.trickResult;
@@ -290,18 +291,24 @@ function statusLine({ game: g, seats, seat, settings }, dealing) { // CHANGED: +
 }
 
 export default function Table({ club }) {
-  const { state, send, leave, chat, reactions, pats, toast } = club; // CHANGED: + pats
+  const { state: live, send, leave, chat, reactions, pats, toast } = club; // CHANGED: + pats; state -> live
+  const deal = useDeal(live); // ADDED
+  // ADDED: while the cards of a random trump turn over in the middle, the rest of the table waits: the trump is not
+  // shown in the corner yet and the caller's three new cards are not in their hand yet.
+  const lg = live.game;
+  const state = deal.opening ? {
+    ...live, game: { ...lg, trump: null, revealed: false, hand: lg.hand.filter((c) => !lg.opened?.cards?.some((o) => o.id === c.id)) },
+  } : live;
   const { game: g, seats, seat, settings, teams } = state; // CHANGED: + teams
   const prefs = usePrefs();
-  const seconds = useCountdown(state);
+  const seconds = useCountdown(live);
   const [panel, setPanel] = useState(() => (window.innerWidth >= 1180 ? 'chat' : null));
   const [modal, setModal] = useState(null);
   const [resultHidden, setResultHidden] = useState(false);
   const [readAt, setReadAt] = useState(() => chat.at(-1)?.at ?? 0);
-  const deal = useDeal(state); // ADDED
   const centerRef = useRef(null); // ADDED
   const onTableAtStart = useRef(new Set(g.table.map((p) => `${g.round}-${g.trickNo}-${p.seat}`))); // ADDED
-  useTableSounds(state);
+  useTableSounds(live);
   // ADDED: clicks on a hand closer together than this are ignored, which keeps everyone under the server's limit
   const patAt = useRef(0);
   const patSelf = () => {
@@ -309,7 +316,7 @@ export default function Table({ club }) {
     patAt.current = Date.now();
     send('pat');
   };
-  useCelebrations(state); // ADDED
+  useCelebrations(live); // ADDED
   // ADDED: shuffle and per-card flicks, scheduled in step with the deal animation (cancelled if it is replaced)
   useEffect(() => (deal.animated ? playDeal(deal.run) : undefined), [deal.run?.key]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (panel === 'chat') setReadAt(chat.at(-1)?.at ?? 0); }, [panel, chat]);
@@ -375,7 +382,12 @@ export default function Table({ club }) {
             <span>{g.indicator ? 'Your hidden trump' : g.hiddenCard ? 'Trump is hidden' : g.trump ? `${SUIT_NAMES[g.trump]} ${g.tieBreak ? 'drawn as' : 'are'} trump` : 'Trump not chosen yet'}</span>
           </div>
           {seats.map((p, i) => <Player key={i} club={club} person={p} place={placeOf(i)} seat={i} game={g} seconds={seconds} reactions={reactions} count={g.counts[i] - deal.pendingCount(i)} pats={pats} onPat={patSelf} you={seat} />)}{/* CHANGED: + count, pats, onPat, you */}
-          <CentreDeck run={deal.run} phase={g.phase} />{/* ADDED: the deck in the middle while dealing and while trump is chosen */}
+          <CentreDeck run={deal.run} rest={g.deal?.left ?? 0} away={deal.opening || (g.phase === 'open' && !deal.dealing)} />{/* ADDED: the deck in the middle while dealing and while trump is chosen */}
+          {/* ADDED: the three unseen cards of a random trump */}
+          <AnimatePresence>
+            {(g.phase === 'open' || deal.opening) && <TrumpOpen key={`${g.round}-open`} game={lg} waiting={g.phase === 'open' ? deal.pendingPicks : 0} mine={seat !== null && seat === g.caller}
+              canPick={g.phase === 'open' && mine && !deal.dealing} onPick={(index) => send('game:pick', { index })} />}
+          </AnimatePresence>
           <div className="center" ref={centerRef}>
             {/* CHANGED: a small neat stack of backs with printed text, e.g. "3 in the pile" */}
             {g.usesPiles && g.pile > 0 && <div className="pile" style={{ '--layers': Math.min(g.pile, 6) }}><CardBack /><span>{g.pile} in the pile</span></div>}
@@ -402,7 +414,11 @@ export default function Table({ club }) {
               </AnimatePresence>
             </div>
           </div>
-          <p className={`status ${mine ? 'mine' : ''}`} role="status">{statusLine(state, deal.dealing)}</p>{/* CHANGED: + dealing */}
+          <div className="status-line">
+            <p className={`status ${mine ? 'mine' : ''}`} role="status">{statusLine(state, deal)}</p>{/* CHANGED: + dealing */}
+            {/* ADDED: always offered to the trump caller; it replaces the redeal */}
+            {g.canOpen && !deal.dealing && <button type="button" aria-label="Open a random trump" title="Open a random trump: pick one of three unseen cards" onClick={() => send('game:open')}>Random trump</button>}
+          </div>
           {g.phase === 'trump' && mine && !deal.dealing && settings.mode !== 'hidden' && (
             <div className="trump-pick">{['S', 'H', 'C', 'D'].map((s) => <button key={s} aria-label={SUIT_NAMES[s]} onClick={() => send('game:trump', { choice: s })}><Suit s={s} /></button>)}</div>
           )}

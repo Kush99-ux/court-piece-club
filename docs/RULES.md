@@ -5,11 +5,13 @@ Court Piece varies by region. The baseline here is [Pagat's description of Court
 ## All modes
 
 - 52 cards, no jokers, ace high. Seats 1 and 3 play seats 2 and 4.
-- The first dealer is random. The next player in the direction of play is the **trump caller**.
+- The next player after the dealer, in the direction of play, is the **trump caller**. In a four-round match the host calls trump first, in rematches too. In an open-ended match, or if the host is only watching, the first dealer is random. <!-- CHANGED: the host calls first -->
 <!-- CHANGED: new dealing rule -->
 - **Dealing:** the dealer gives the trump caller five cards, one at a time. Nobody else has cards yet. The caller picks trump from those five.
 - After trump is chosen, the rest of the deck is dealt one card at a time round the table in the direction of play, starting with the caller and skipping anyone who already has 13. Everyone ends with 13. In Hidden Trump the caller's face-down card counts as one of their 13. The caller leads.
+- **Opening a random trump:** instead of calling a suit from the first five, the caller may always open one at random. The dealer gives the other three players five cards each, one at a time, and then gives the caller three cards that nobody has seen, not even the caller. The caller picks one, and its suit is trump for everyone to see. The caller keeps all three (eight cards in total) and is the only one who sees which cards they are. The remaining 29 cards are dealt as usual, starting with the caller, until everyone has 13, and the caller leads. There is no redeal. <!-- ADDED: replaces the redeal -->
 - The deal is animated on every screen in the real order. Nobody can act until it has finished (about 2–3 seconds for the big deal; `DEAL_CARD_MS` and `DEAL_FLIGHT_MS` set the pace). Before each round's first five the deck is shuffled for `DEAL_SHUFFLE_MS` (0.7 s). <!-- CHANGED: + shuffle -->
+- **Shuffling:** the deck is shuffled at random, but if a shuffle would give a player six or more cards of one suit, it is nearly always shuffled again, so such hands are rare rather than impossible. This looks only at suit lengths, never at which suit, which player or how high the cards are, and it is settled before the first card is dealt, for both ways of choosing trump. `HAND_ODDS` in `server/cards.js` sets how rare. <!-- ADDED -->
 - Follow suit if you can; otherwise any card may be played. Highest trump wins, or highest of the led suit.
 - Seven of the thirteen tricks win the round.
 
@@ -33,7 +35,6 @@ Court Piece varies by region. The baseline here is [Pagat's description of Court
 | Scoring (open-ended) | Courts | Points: 1 win / 3 court for the caller's side, 2 / 4 for their opponents |
 | Match ends at (open-ended) | No limit | 1, 3, 5, 10, 15 or 20 |
 | Seven round wins in a row (open-ended) | Counts as a court | No bonus |
-| Redeal when the caller's five cards are all below a Jack (the caller gets a fresh five) | Allowed | Not allowed |
 
 ## Single Sir
 
@@ -53,6 +54,7 @@ Each trick counts immediately and the round stops at seven. Winning the first se
 - A player who cannot follow suit may ask for it to be shown, and must then play a trump if they have one. The caller may show it when unable to follow suit, or when leading, under the same obligation.
 - The card returns to the caller's hand. Cards of that suit played **before** the reveal have no trump power, unless that suit was led.
 - If it is still hidden at trick 13, the caller shows and plays it.
+- If the caller opens a random trump instead, nothing is hidden: the trump is face up for the whole round. <!-- ADDED -->
 - *Counting tricks: Piles (Hidden Rung)* adds Double Sir piles. Collecting is only possible on tricks 3–11, the previous winning card must have been played after the reveal, and the caller's off-suit discards stay face down until then.
 
 ## Decisions made where the sources are silent
@@ -64,4 +66,4 @@ Each trick counts immediately and the round stops at seven. Winning the first se
 - Points scoring does not use the seven-in-a-row bonus.
 - A match target is an addition for online play; traditionally people play for an agreed time.
 - Penalties for failing to follow suit are not needed, because the server refuses the card.
-- Dealing only the caller's five first, then the rest one by one, is this club's house rule. <!-- ADDED -->
+- Dealing only the caller's five first, then the rest one by one, is this club's house rule. So is opening a random trump. <!-- ADDED -->

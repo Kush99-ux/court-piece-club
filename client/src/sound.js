@@ -165,7 +165,7 @@ export function playDeal(run) {
   const now = Date.now();
   const sources = [];
   try {
-    if (run.leadMs && run.t0 - run.leadMs > now - 300) {
+    if (run.kind === 'first' && run.leadMs && run.t0 - run.leadMs > now - 300) {
       const src = sample('shuffle', { volume: 0.7, length: Math.max(0.3, run.leadMs / 1000 + 0.15) });
       if (src) sources.push(src); else SOUNDS.shuffle();
     }

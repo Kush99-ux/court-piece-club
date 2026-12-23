@@ -1,6 +1,6 @@
 /** Bots decide from viewFor(seat) only: they see exactly what a person in that seat sees. */
 import { SUITS } from './cards.js';
-import { trickWinner } from './engine.js';
+import { PICKS, trickWinner } from './engine.js'; // CHANGED: + PICKS
 
 const low = (cards) => cards.reduce((a, b) => (b.n < a.n ? b : a));
 const high = (cards) => cards.reduce((a, b) => (b.n > a.n ? b : a));
@@ -8,11 +8,15 @@ const high = (cards) => cards.reduce((a, b) => (b.n > a.n ? b : a));
 export function botAction(view, seat, settings) {
   const { hand } = view;
   if (view.phase === 'trump') {
-    if (view.canRedeal) return { type: 'redeal' };
     const weight = (s) => hand.filter((c) => c.s === s).reduce((t, c) => t + 10 + Math.max(0, c.n - 9), 0);
     const suit = SUITS.reduce((a, b) => (weight(b) > weight(a) ? b : a));
+    // ADDED: with only two low cards in the best suit, a random trump is no worse. Not in Hidden Trump, where opening
+    // it would give the secret away.
+    const best = hand.filter((c) => c.s === suit);
+    if (view.canOpen && settings.mode !== 'hidden' && best.length < 3 && best.every((c) => c.n < 11)) return { type: 'open' };
     return { type: 'trump', choice: settings.mode === 'hidden' ? low(hand.filter((c) => c.s === suit)).id : suit };
   }
+  if (view.phase === 'open') return { type: 'pick', index: Math.floor(Math.random() * PICKS) }; // ADDED
   const legal = hand.filter((c) => view.legal.includes(c.id));
   const known = view.revealed ? view.trump : null;
   const plays = view.table.filter((p) => p.card);

@@ -164,7 +164,9 @@ export function createApp(overrides = {}) {
     on('game:trump', ({ choice }) => { current().act(id, { type: 'trump', choice: textArg(choice) }); });
     on('game:play', ({ cardId }) => { current().act(id, { type: 'play', cardId: textArg(cardId) }); });
     on('game:reveal', () => { current().act(id, { type: 'reveal' }); });
-    on('game:redeal', () => { current().act(id, { type: 'redeal' }); });
+    // CHANGED: these two replace game:redeal. Open a random trump, then pick one of the three unseen cards.
+    on('game:open', () => { current().act(id, { type: 'open' }); });
+    on('game:pick', ({ index }) => { current().act(id, { type: 'pick', index }); });
     on('game:vote', () => { current().vote(id); });
     on('chat', ({ text }) => {
       const r = current();

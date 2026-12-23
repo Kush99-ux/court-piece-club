@@ -6,7 +6,7 @@ import { botAction } from '../server/bots.js';
 import { cleanChat, cleanName } from '../server/validate.js';
 
 const FAST = {
-  trickPauseMs: 0, botDelayMs: 0, dealCardMs: 0, dealFlightMs: 0, dealShuffleMs: 0, disconnectGraceMs: 60_000, eventsPerSecond: 10_000, // CHANGED: no deal pause in fast tests
+  trickPauseMs: 0, botDelayMs: 0, dealCardMs: 0, dealFlightMs: 0, dealShuffleMs: 0, trumpOpenMs: 0, disconnectGraceMs: 60_000, eventsPerSecond: 10_000, // CHANGED: no deal pause in fast tests
   roomsPerMinute: 1000, joinsPerMinute: 1000, chatPerTenSeconds: 1000,
 };
 
@@ -62,9 +62,9 @@ async function playRound(ps, onState = () => {}) {
   const { round } = ps[0].state.game;
   const act = (p) => {
     const g = p.state.game;
-    if (g.turn !== p.state.seat || !['trump', 'play'].includes(g.phase)) return;
+    if (g.turn !== p.state.seat || !['trump', 'open', 'play'].includes(g.phase)) return; // CHANGED: + open
     const a = botAction(g, p.state.seat, p.state.settings);
-    p.socket.emit(`game:${a.type}`, { choice: a.choice, cardId: a.cardId });
+    p.socket.emit(`game:${a.type}`, { choice: a.choice, cardId: a.cardId, index: a.index });
   };
   const handlers = ps.map((p) => () => { onState(p); act(p); });
   ps.forEach((p, i) => p.socket.on('state', handlers[i]));
@@ -87,6 +87,34 @@ for (const settings of [{ mode: 'single' }, { mode: 'double' }, { mode: 'hidden'
     await Promise.all(ps.map((p) => p.until((c) => c.state.game.round === 2)));
     await playRound(ps, onState);
     assert.equal(ps[0].state.game.history.length, 2);
+  });
+}
+
+// ADDED
+for (const direction of ['anticlockwise', 'clockwise']) {
+  test(`the host calls trump first in every four-round match, whichever seat they take: ${direction}`, async (t) => {
+    const { table, rooms } = await club(t);
+    const { ps, code } = await table({ direction });
+    const room = rooms.get(code);
+    const host = ps[0].session.id;
+    for (const seat of [0, 1, 2, 3]) {
+      if (room.seatOf(host) !== seat) await ps[0].ok('room:swap', { a: room.seatOf(host), b: seat });
+      for (const p of ps) await p.ok('room:ready', { ready: true });
+      await ps[0].ok('room:start');
+      assert.deepEqual([room.seatOf(host), room.match.caller, room.match.turn], [seat, seat, seat]);
+      room.newMatch(); // a rematch
+      assert.equal(room.match.caller, seat, 'and again in a rematch');
+      room.match.phase = 'done';
+      await ps[0].ok('room:lobby');
+    }
+    // open-ended games, and a host who only watches, still get a random first caller
+    const callers = () => new Set(Array.from({ length: 80 }, () => { room.newMatch(); return room.match.caller; })).size;
+    room.settings = { ...room.settings, format: 'open' };
+    assert.equal(callers(), 4);
+    room.settings = { ...room.settings, format: 'four' };
+    room.seats[room.seatOf(host)] = room.makeBot().id;
+    assert.equal(callers(), 4);
+    room.match = null;
   });
 }
 
@@ -142,6 +170,45 @@ test('the deal pause holds back actions and the turn timer; reconnecting mid-dea
 
   await cp.until((c) => c.state.dealClock.left === 0);
   await cp.ok('game:play', { cardId: cp.state.game.legal[0] });
+});
+
+// ADDED
+test('opening a random trump: a pause for each step, the cards stay secret, a fresh turn timer to pick', async (t) => {
+  const { begin, client } = await club(t, { dealCardMs: 5, dealFlightMs: 60, trumpOpenMs: 150 });
+  const { ps, code } = await begin({ turnTimer: 15 });
+  const cp = ps.find((p) => p.state.seat === p.state.game.caller);
+  const others = ps.filter((p) => p !== cp);
+  await cp.until((c) => c.state.dealClock.left === 0);
+  await others[0].denied('game:open', {}, /Only the trump caller/);
+  await cp.denied('game:pick', { index: 0 }, /no cards to open/);
+  await cp.ok('game:open');
+  await Promise.all(ps.map((p) => p.until((c) => c.state.game.phase === 'open')));
+  assert.equal(cp.state.dealClock.leadMs, 0);
+  await cp.denied('game:pick', { index: 0 }, /deal to finish/);
+  for (const p of ps) {
+    assert.equal(p.state.game.hand.length, 5);
+    assert.ok(p.state.game.deal.cards.filter((d) => d.pick).every((d) => d.card === null));
+  }
+  await cp.until((c) => c.state.dealClock.left === 0);
+  assert.ok(cp.state.timeLeft > 14_000, 'the turn timer starts again for the pick');
+  const again = await client(cp.name, cp.session.token); // the caller reloads the page before picking
+  await again.ok('room:join', { code });
+  await again.until((c) => c.state?.game?.phase === 'open');
+  await others[0].denied('game:pick', { index: 0 }, /Only the trump caller/);
+  await again.denied('game:pick', { index: 3 }, /one of the three/);
+  await again.denied('game:pick', undefined, /one of the three|Invalid/);
+  await again.ok('game:pick', { index: 2 });
+  const table = [again, ...others];
+  await Promise.all(table.map((p) => p.until((c) => c.state.game.phase === 'play')));
+  assert.equal(again.state.dealClock.leadMs, 150, 'the three cards turn over before the rest is dealt');
+  assert.equal(new Set(table.map((p) => p.state.game.trump)).size, 1);
+  assert.equal(again.state.game.trump, again.state.game.opened.cards[2].s);
+  for (const p of others) assert.deepEqual(p.state.game.opened, { index: 2, cards: null });
+  for (const p of table) assert.equal(p.state.game.hand.length, 13);
+  await others[0].until((c) => c.got('chat', (m) => /is opening a random trump/.test(m.text)));
+  await again.denied('game:play', { cardId: again.state.game.legal[0] }, /deal to finish/);
+  await again.until((c) => c.state.dealClock.left === 0);
+  await again.ok('game:play', { cardId: again.state.game.legal[0] });
 });
 
 // ADDED
@@ -346,7 +413,8 @@ test('the turn timer acts for an idle player', async (t) => {
   const { ps, code } = await begin({ turnTimer: 15 });
   assert.ok(ps[0].state.timeLeft > 13_000);
   const room = rooms.get(code);
-  room.match.hands[room.match.caller][0] = { id: 'S-A', s: 'S', r: 'A', n: 14 }; // no redeal
+  room.match.hands[room.match.caller][0] = { id: 'S-A', s: 'S', r: 'A', n: 14 }; // CHANGED: with these two the bot calls a suit
+  room.match.hands[room.match.caller][1] = { id: 'S-K', s: 'S', r: 'K', n: 13 };
   room.deadline = Date.now();
   room.schedule();
   await ps[0].until((c) => c.state.game.phase === 'play');

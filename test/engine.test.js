@@ -47,6 +47,39 @@ test('shuffle keeps every card, does not mutate, and is uniform', () => {
   for (const n of first) assert.ok(n > 1750 && n < 2250, `skewed: ${first}`);
 });
 
+// ADDED: balanced dealing
+test('lopsided hands are rare in every kind of deal, but the cards stay random', () => {
+  const longest = (hand) => Math.max(...['S', 'H', 'C', 'D'].map((x) => hand.filter((c) => c.s === x).length));
+  const kinds = {
+    anticlockwise: [{}, {}],
+    clockwise: [{ direction: 'clockwise' }, {}],
+    'hidden trump': [{ mode: 'hidden' }, {}],
+    'random trump': [{}, { open: true }],
+    'tie-break': [{}, { round: E.ROUNDS }],
+  };
+  const deals = 1500;
+  for (const [name, [settings, { open, ...state }]] of Object.entries(kinds)) {
+    let lopsided = 0;
+    const aces = [0, 0, 0, 0]; // who gets the ace of spades
+    const top = { S: 0, H: 0, C: 0, D: 0 }; // the suit of the first card dealt
+    for (let i = 0; i < deals; i++) {
+      const m = Object.assign(E.createMatch(settings, { dealer: i % 4 }), state);
+      E.startRound(m);
+      top[m.deal.steps[0].card.s]++;
+      if (open) { E.openTrump(m, m.caller); E.pickTrump(m, m.caller, i % 3); }
+      if (m.phase === 'trump') E.chooseTrump(m, m.caller, settings.mode === 'hidden' ? m.hands[m.caller][0].id : 'S');
+      const hands = m.hands.map((h, seat) => (m.indicator && seat === m.caller ? [...h, m.indicator] : h));
+      assert.equal(new Set(hands.flat().map((c) => c.id)).size, 52, 'every card is dealt once');
+      assert.deepEqual(hands.map((h) => h.length), [13, 13, 13, 13]);
+      if (Math.max(...hands.map(longest)) >= 6) lopsided++;
+      aces[hands.findIndex((h) => h.some((c) => c.id === 'S-A'))]++;
+    }
+    // About 5% here; a plain shuffle gives about 57%.
+    assert.ok(lopsided > 0 && lopsided < deals * 0.1, `${name}: ${lopsided} of ${deals} deals had six or more of a suit`);
+    for (const n of [...aces, ...Object.values(top)]) assert.ok(n > 275 && n < 475, `${name} favours a seat or suit: ${aces} ${JSON.stringify(top)}`);
+  }
+});
+
 // CHANGED: was 'deals five, then eight more after trump, for thirteen each' (five to everyone first).
 test('deals five to the caller only, then the rest one by one after trump, for thirteen each', () => {
   const m = E.createMatch({}, { dealer: 0 });
@@ -131,16 +164,67 @@ test('trump selection: only the caller, once, with a real suit', () => {
   assert.throws(() => E.chooseTrump(m, 3, 'S'), /not being chosen/);
 });
 
-test('redeal only when the first five cards are all below a Jack', () => {
-  const m = E.createMatch();
+// CHANGED: these replace the redeal test
+for (const settings of [{}, { mode: 'double', direction: 'clockwise' }, { mode: 'hidden' }]) {
+  test(`opening a random trump: five to the others, three unseen, then the rest: ${JSON.stringify(settings)}`, () => {
+    const m = E.createMatch(settings, { dealer: 0 });
+    const deck = shuffle(createDeck());
+    E.startRound(m, deck);
+    const caller = m.caller;
+    const [a, b, c] = [1, 2, 3].map((k) => (caller + (settings.direction === 'clockwise' ? k : 4 - k)) % 4);
+    const ids = (cards) => cards.map((x) => x.id);
+    assert.deepEqual([0, 1, 2, 3].map((s) => E.viewFor(m, s).canOpen), [0, 1, 2, 3].map((s) => s === caller), 'always offered, to the caller only');
+    assert.throws(() => E.openTrump(m, a), /Only the trump caller/);
+    assert.throws(() => E.pickTrump(m, caller, 0), /no cards to open/);
+
+    E.openTrump(m, caller);
+    assert.deepEqual([m.phase, m.trump, m.turn], ['open', null, caller]);
+    assert.deepEqual(m.deal.steps.map((d) => d.seat), [...Array(5).fill([a, b, c]).flat(), caller, caller, caller]);
+    assert.deepEqual(m.hands.map((h) => h.length), [5, 5, 5, 5]);
+    assert.deepEqual(ids(m.picks), ids(deck.slice(20, 23)), 'the next three cards of the deck');
+    for (const seat of [0, 1, 2, 3, null]) {
+      const v = E.viewFor(m, seat);
+      const seen = JSON.stringify(v);
+      assert.ok(m.picks.every((x) => !seen.includes(`"${x.id}"`)), 'nobody is sent the three cards, not even the caller');
+      assert.deepEqual([v.picks, v.opened, v.trump, v.canOpen, v.deal.left], [3, null, null, false, 29]);
+      assert.deepEqual(v.counts, [0, 1, 2, 3].map((s) => (s === caller ? 8 : 5)));
+      assert.equal(v.hand.length, seat === null ? 0 : 5);
+    }
+    assert.throws(() => E.openTrump(m, caller), /not being chosen/);
+    assert.throws(() => E.chooseTrump(m, caller, 'S'), /not being chosen/, 'no going back to calling a suit');
+    assert.throws(() => E.playCard(m, caller, m.hands[caller][0].id), /cannot be played/);
+    assert.throws(() => E.pickTrump(m, a, 0), /Only the trump caller/);
+    for (const bad of [-1, 3, 1.5, '1', null, undefined, 'length']) assert.throws(() => E.pickTrump(m, caller, bad), /one of the three/);
+
+    const { picks } = m;
+    E.pickTrump(m, caller, 1);
+    assert.deepEqual([m.phase, m.trump, m.revealed, m.turn, m.indicator], ['play', deck[21].s, true, caller, null]);
+    assert.ok(picks.every((x) => m.hands[caller].includes(x)), 'the caller keeps all three');
+    assert.deepEqual(m.hands.map((h) => h.length), [13, 13, 13, 13]);
+    assert.equal(new Set(ids(m.hands.flat())).size, 52);
+    assert.deepEqual(m.deal.steps.map((d) => d.seat), [...Array(5).fill([caller, a, b, c]).flat(), ...Array(3).fill([a, b, c]).flat()], 'the caller has eight already, so takes five more');
+    for (const seat of [0, 1, 2, 3, null]) {
+      const v = E.viewFor(m, seat);
+      assert.deepEqual([v.trump, v.revealed, v.hiddenCard, v.picks, v.deal.kind], [deck[21].s, true, false, 0, 'opened'], 'everyone knows the trump');
+      assert.deepEqual(v.opened, { index: 1, cards: seat === caller ? picks : null }, 'only the caller sees the cards');
+      if (seat !== caller) assert.ok(picks.every((x) => !JSON.stringify(v).includes(`"${x.id}"`)));
+    }
+    assert.throws(() => E.pickTrump(m, caller, 0), /no cards to open/);
+  });
+}
+
+test('nothing of an opened trump is left in the next round, and the tie-break does not offer it', () => {
+  const m = E.createMatch({}, { dealer: 0 });
   E.startRound(m);
-  m.hands[3] = ['S-2', 'S-3', 'H-4', 'H-5', 'D-10'].map(C);
-  assert.ok(E.canRedeal(m, 3) && !E.canRedeal(m, 1));
-  E.redeal(m, 3);
-  assert.equal(m.round, 1);
-  assert.deepEqual(m.hands.map((h) => h.length), [0, 0, 0, 5], 'a redeal again gives five to the caller only'); // ADDED
-  m.hands[3] = ['S-2', 'S-3', 'H-4', 'H-5', 'D-J'].map(C);
-  assert.throws(() => E.redeal(m, 3), /below a Jack/);
+  E.openTrump(m, m.caller);
+  E.pickTrump(m, m.caller, 2);
+  winMany(m, 0, 13);
+  E.startRound(m);
+  assert.deepEqual([m.phase, m.picks, m.opened, m.trump], ['trump', null, null, null]);
+  assert.ok(E.viewFor(m, m.caller).canOpen);
+  Object.assign(m, { phase: 'done', round: 4 });
+  E.startRound(m);
+  assert.throws(() => E.openTrump(m, m.turn), /not being chosen/);
 });
 
 test('following suit and turn order are enforced; the winner leads', () => {
@@ -389,7 +473,7 @@ for (const mode of ['single', 'double', 'hidden']) {
     assert.deepEqual(m.deal.steps.slice(0, 5).map((d) => d.seat), [3, 2, 1, 0, 3]);
     for (const seat of [0, 1, 2, 3, null]) {
       const v = E.viewFor(m, seat);
-      assert.deepEqual([v.trump, v.hiddenCard, v.canReveal, v.canRedeal, v.counts], ['D', false, false, false, [13, 13, 13, 13]]);
+      assert.deepEqual([v.trump, v.hiddenCard, v.canReveal, v.canOpen, v.counts], ['D', false, false, false, [13, 13, 13, 13]]);
     }
     const calls = m.stats.map((s) => s.calls);
     winMany(m, 0, 13);
@@ -423,6 +507,7 @@ for (const settings of [
   { mode: 'hidden' }, { mode: 'hidden', hiddenPiles: 'double' },
 ]) {
   test(`200 bot rounds hold every invariant: ${JSON.stringify(settings)}`, () => {
+    let opens = 0; // ADDED
     let m = E.createMatch({ format: 'open', ...settings }); // CHANGED: open format first, then four-round matches
     for (let r = 0; r < 200; r++) {
       if (r >= 100 && (r === 100 || m.over)) m = E.createMatch(settings, { dealer: r % 4 }); // ADDED
@@ -431,15 +516,18 @@ for (const settings of [
       while (m.phase !== 'done') {
         assert.ok(++steps < 400, 'round must finish');
         if (m.phase === 'trick') { E.resolveTrick(m); continue; }
-        const a = botAction(E.viewFor(m, m.turn), m.turn, m.settings);
+        // CHANGED: bots do not open a trump in Hidden Trump, so it is done for them in some rounds there
+        const a = m.phase === 'trump' && settings.mode === 'hidden' && r % 3 === 0 ? { type: 'open' } : botAction(E.viewFor(m, m.turn), m.turn, m.settings);
         if (m.phase === 'trump') assert.deepEqual(m.hands.map((h) => h.length > 0), [0, 1, 2, 3].map((i) => i === m.caller)); // ADDED
         if (a.type === 'trump') { E.chooseTrump(m, m.turn, a.choice); assert.deepEqual(E.viewFor(m, null).counts, [13, 13, 13, 13]); } // CHANGED: also checks thirteen each
-        else if (a.type === 'redeal') E.redeal(m, m.turn);
+        else if (a.type === 'open') { E.openTrump(m, m.turn); opens++; } // CHANGED: replaces the redeal
+        else if (a.type === 'pick') { E.pickTrump(m, m.turn, a.index); assert.deepEqual(E.viewFor(m, null).counts, [13, 13, 13, 13]); }
         else if (a.type === 'reveal') E.revealTrump(m, m.turn);
         else E.playCard(m, m.turn, a.cardId);
         if (m.phase === 'play' && !m.table.length) assert.equal(m.taken[0] + m.taken[1] + m.pile, m.trickNo - 1);
       }
       assert.ok(Math.max(...m.result.tricks) >= 7);
     }
+    assert.ok(opens > 0 && opens < 200, `both ways of choosing trump were played (${opens} opened)`); // ADDED
   });
 }

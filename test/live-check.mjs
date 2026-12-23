@@ -16,9 +16,9 @@ const players = await Promise.all([1, 2, 3, 4].map(async (n) => {
       p.state = s;
       const g = s.game;
       if (g?.phase === 'done') return resolve();
-      if (!g || g.turn !== s.seat || !['trump', 'play'].includes(g.phase)) return undefined;
+      if (!g || g.turn !== s.seat || !['trump', 'open', 'play'].includes(g.phase)) return undefined;
       const a = botAction(g, s.seat, s.settings);
-      return p.socket.emit(`game:${a.type}`, { choice: a.choice, cardId: a.cardId });
+      return p.socket.emit(`game:${a.type}`, { choice: a.choice, cardId: a.cardId, index: a.index });
     });
   });
   await new Promise((resolve) => p.socket.once('session', resolve));

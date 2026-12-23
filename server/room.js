@@ -262,7 +262,11 @@ export class Room {
   }
 
   newMatch() {
-    this.match = engine.createMatch(this.settings, { dealer: crypto.randomInt(4) });
+    // CHANGED: in a four-round match (and each rematch) the host calls trump first, so the dealer is the player
+    // before them. A host who is only watching has no seat, so then, and in open-ended games, the dealer is random.
+    const host = this.settings.format === 'four' ? this.seatOf(this.hostId) : null;
+    const before = [0, 1, 2, 3].find((seat) => engine.nextSeat({ settings: this.settings }, seat) === host);
+    this.match = engine.createMatch(this.settings, { dealer: before ?? crypto.randomInt(4) });
     engine.startRound(this.match);
     this.votes.clear();
   }
@@ -306,10 +310,11 @@ export class Room {
     else if (action.type === 'reveal') {
       engine.revealTrump(m, seat);
       this.notice(`Trump revealed by ${this.people.get(this.seats[seat]).name}`);
-    } else if (action.type === 'redeal') {
-      engine.redeal(m, seat);
-      this.turnKey = null;
-      this.notice(`${this.people.get(this.seats[seat]).name} asked for a redeal`);
+    } else if (action.type === 'open') { // CHANGED: opening a random trump replaces the redeal
+      engine.openTrump(m, seat);
+      this.notice(`${this.people.get(this.seats[seat]).name} is opening a random trump`);
+    } else if (action.type === 'pick') {
+      engine.pickTrump(m, seat, action.index); // no notice: it would name the suit before the card has turned over
     } else deny('Unknown action');
   }
 
@@ -456,7 +461,8 @@ export class Room {
     if (m.deal && m.deal !== this.dealSeen) {
       this.dealSeen = m.deal;
       const steps = m.deal.steps.length;
-      this.dealLead = steps && m.deal.kind === 'first' ? this.config.dealShuffleMs : 0; // ADDED: shuffle first
+      // ADDED: shuffle first. CHANGED: after a random trump is opened, the three cards are turned over first.
+      this.dealLead = steps ? { first: this.config.dealShuffleMs, opened: this.config.trumpOpenMs }[m.deal.kind] ?? 0 : 0;
       this.dealUntil = steps ? now + this.dealLead + steps * this.config.dealCardMs + this.config.dealFlightMs : now; // CHANGED: + lead
     }
     const start = Math.max(now, this.dealUntil); // ADDED: turns (and the turn timer) begin after the deal
@@ -518,14 +524,14 @@ export class Room {
       timeLeft: this.deadline === null || this.dealing ? null : Math.max(0, this.deadline - this.now()),
       // ADDED: deal timing, so the client's animation matches the server's pause (also used when
       // reconnecting mid-deal: cards already dealt are shown straight away).
-      dealClock: { left: this.inGame ? Math.max(0, this.dealUntil - this.now()) : 0, cardMs: this.config.dealCardMs, flightMs: this.config.dealFlightMs, leadMs: this.dealLead ?? 0 }, // CHANGED: + leadMs (shuffle before the cards fly)
+      dealClock: { left: this.inGame ? Math.max(0, this.dealUntil - this.now()) : 0, cardMs: this.config.dealCardMs, flightMs: this.config.dealFlightMs, leadMs: this.dealLead ?? 0 }, // CHANGED: + leadMs (the shuffle, or turning over an opened trump, before the cards fly)
     };
   }
 
   /** ADDED: a player's own view, or for a spectator the view of the player they follow, with nothing to act on. */
   gameView(seat, watching) {
     const view = engine.viewFor(this.match, seat ?? watching);
-    if (seat === null && view) Object.assign(view, { legal: [], canReveal: false, canRedeal: false });
+    if (seat === null && view) Object.assign(view, { legal: [], canReveal: false, canOpen: false });
     return view;
   }
 

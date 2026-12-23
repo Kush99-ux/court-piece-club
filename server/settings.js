@@ -9,7 +9,6 @@ export const SETTING_OPTIONS = {
   target: [0, 1, 3, 5, 10, 15, 20],
   streakCourt: [true, false],
   bavney: [false, true],
-  redeal: [true, false],
   noFirstTwo: [false, true],
   noLate: [false, true],
   noAces: [false, true],

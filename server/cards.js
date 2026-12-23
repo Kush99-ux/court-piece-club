@@ -18,3 +18,20 @@ export function shuffle(deck, randomInt = crypto.randomInt) {
   }
   return d;
 }
+
+// ADDED: how readily a hand is accepted, by the length of its longest suit. Lower a number to see such hands
+// less often; 0 rules them out. A hand of 13 always has a suit of at least four.
+const HAND_ODDS = { 4: 1, 5: 0.7, 6: 0.07, 7: 0.007 };
+const LONGER_ODDS = 0.001; // eight or more
+
+/**
+ * ADDED: the chance (0..1) that a deal of four full hands is kept rather than shuffled again. A plain fair
+ * shuffle gives somebody six or more of one suit in over half of all deals, which feels wrong at the table.
+ * Only suit lengths count, never which suit or which player, so no suit and no seat is favoured.
+ */
+export function dealOdds(hands) {
+  return hands.reduce((odds, hand) => {
+    const longest = Math.max(...SUITS.map((s) => hand.filter((c) => c.s === s).length));
+    return odds * (HAND_ODDS[longest] ?? LONGER_ODDS);
+  }, 1);
+}

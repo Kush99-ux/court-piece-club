@@ -28,8 +28,11 @@ export const config = {
   // The defaults make the big 47-card deal about 2.75 s and the caller's first five about 0.65 s.
   dealCardMs: num('DEAL_CARD_MS', 50),
   dealFlightMs: num('DEAL_FLIGHT_MS', 400),
-  // ADDED: before the first deal of each round (and a redeal) the deck is shuffled: the cards wait this long.
+  // ADDED: before the first deal of each round the deck is shuffled: the cards wait this long.
   dealShuffleMs: num('DEAL_SHUFFLE_MS', 700),
+  // ADDED: when the caller opens a random trump, the three cards turn over and stay in view this long before the
+  // rest of the deck is dealt.
+  trumpOpenMs: num('TRUMP_OPEN_MS', 2200),
   eventsPerSecond: num('RATE_EVENTS_PER_SECOND', 10, 1),
   chatPerTenSeconds: num('RATE_CHAT_PER_10_SECONDS', 8, 1),
   roomsPerMinute: num('RATE_ROOMS_PER_MINUTE', 20, 1),

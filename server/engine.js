@@ -4,7 +4,7 @@
  * Every mutation validates first and throws GameError without touching state when illegal.
  */
 import crypto from 'node:crypto'; // ADDED: for the tie-break's random trump
-import { createDeck, shuffle, SUITS } from './cards.js';
+import { createDeck, dealOdds, shuffle, SUITS } from './cards.js'; // CHANGED: + dealOdds
 import { DEFAULT_SETTINGS } from './settings.js';
 
 export class GameError extends Error {}
@@ -39,7 +39,9 @@ export const isFour = (m) => m.settings.format === 'four'; // ADDED
 export const nextSeat = (m, seat) => (seat + (m.settings.direction === 'clockwise' ? 1 : 3)) % 4;
 
 // ADDED: starts a new deal record. Clients animate the deal from it, in this exact order.
-function newDeal(m, kind) { // CHANGED: + kind: 'first' (the caller's five) or 'rest' (after trump)
+// kind: 'first' (the caller's five, or a whole tie-break), 'open' (five to the others and three unseen cards for
+// the caller), 'opened' (the rest, after one of those three was turned over) or 'rest' (after a suit was called).
+function newDeal(m, kind) { // CHANGED: + kind
   m.dealNo++;
   m.deal = { id: m.dealNo, kind, from: m.dealer, steps: [] };
 }
@@ -61,6 +63,7 @@ function clearTable(m, deck, starter) {
     phase: 'trump', trump: null, revealed: false, indicator: null, mustTrump: null,
     table: [], trickNo: 1, taken: [0, 0], wonBy: [0, 0, 0, 0], pile: 0,
     prevWin: null, sweptSeven: null, lastTrick: null, trickResult: null, result: null,
+    picks: null, opened: null, // ADDED: opening a random trump: the three unseen cards, then { cards, index }
   });
 }
 
@@ -93,20 +96,76 @@ function dealRest(m, kind = 'rest', starter = m.caller) { // CHANGED: + kind, st
   }
 }
 
-export function startRound(m, deck = shuffle(createDeck()), drawn = SUITS[crypto.randomInt(SUITS.length)]) { // CHANGED: + drawn, the tie-break's trump
+// ADDED: a shuffled deck that usually gives everyone a reasonable spread of suits. Each shuffle is dealt out on
+// copies of the match with the real dealing code, and lopsided deals are mostly shuffled again (see dealOdds).
+// The caller may call a suit or open one at random, and the cards go out differently, so both must be reasonable.
+// The whole deck is settled here, before the caller sees a card, so what the caller does never changes it.
+function balancedDeck(m) {
+  const trial = (deck, deal) => {
+    const t = { ...m }; // dealing only replaces fields, so the real match is untouched
+    deal(t, deck.slice());
+    return dealOdds(t.hands);
+  };
+  const called = (t, deck) => { dealFive(t, deck); dealRest(t); };
+  const opened = (t, deck) => { dealFive(t, deck); dealOpen(t); takePicks(t); dealRest(t); };
+  for (;;) {
+    const deck = shuffle(createDeck());
+    const odds = m.tieBreak ? trial(deck, (t, d) => dealTieBreak(t, d, null)) : trial(deck, called) * trial(deck, opened);
+    if (crypto.randomInt(1e6) < odds * 1e6) return deck;
+  }
+}
+
+export function startRound(m, deck, drawn = SUITS[crypto.randomInt(SUITS.length)]) { // CHANGED: + drawn, the tie-break's trump; no deck given = a balanced one
   if (!['idle', 'done'].includes(m.phase) || m.over) fail('A round cannot start now');
   m.round++;
   m.tieBreak = isFour(m) && m.round > ROUNDS; // ADDED
-  if (m.tieBreak) dealTieBreak(m, deck.slice(), drawn); // ADDED
-  else dealFive(m, deck.slice());
+  const cards = deck ? deck.slice() : balancedDeck(m); // CHANGED: after tieBreak is set, which decides how the cards go out
+  if (m.tieBreak) dealTieBreak(m, cards, drawn); // ADDED
+  else dealFive(m, cards);
 }
 
-export const canRedeal = (m, seat) =>
-  m.phase === 'trump' && m.settings.redeal && seat === m.caller && m.hands[seat].every((c) => c.n < 11);
+// ADDED: opening a random trump (this replaces the redeal). Instead of calling a suit, the caller may ask for
+// it: the other three get five cards each, then three cards go to the caller that nobody has seen, not even them.
+// They pick one of the three, its suit is trump for everyone to see, and they keep all three.
+export const PICKS = 3;
 
-export function redeal(m, seat, deck = shuffle(createDeck())) {
-  if (!canRedeal(m, seat)) fail('A redeal is only allowed when your first five cards are all below a Jack');
-  dealFive(m, deck.slice());
+function dealOpen(m) {
+  newDeal(m, 'open');
+  for (let i = 0, seat = m.caller; i < 5 * 4; i++) {
+    seat = nextSeat(m, seat);
+    if (seat !== m.caller) dealCard(m, seat);
+  }
+  m.picks = m.deck.slice(0, PICKS);
+  m.deck = m.deck.slice(PICKS);
+  for (const card of m.picks) m.deal.steps.push({ seat: m.caller, card, pick: true });
+}
+
+function takePicks(m) {
+  m.hands[m.caller].push(...m.picks);
+  m.picks = null;
+}
+
+export const canOpen = (m, seat) => m.phase === 'trump' && seat === m.caller;
+
+export function openTrump(m, seat) {
+  if (m.phase !== 'trump') fail('Trump is not being chosen now');
+  if (!canOpen(m, seat)) fail('Only the trump caller may open a trump');
+  dealOpen(m);
+  m.phase = 'open';
+}
+
+/** Turns over one of the three unseen cards. In Hidden Trump too, the trump is then face up for the whole round. */
+export function pickTrump(m, seat, index) {
+  if (m.phase !== 'open') fail('There are no cards to open now');
+  if (seat !== m.caller) fail('Only the trump caller may open a trump');
+  if (!Number.isInteger(index) || index < 0 || index >= PICKS) fail('Choose one of the three cards');
+  m.opened = { cards: m.picks, index };
+  m.trump = m.picks[index].s;
+  m.revealed = true;
+  takePicks(m);
+  dealRest(m, 'opened');
+  m.phase = 'play';
+  m.turn = m.caller;
 }
 
 /** choice is a suit in open modes; in Hidden Trump it is the id of the card placed face down. */
@@ -330,8 +389,12 @@ export function viewFor(m, seat) {
     hiddenCard: !!m.indicator, indicator: mine && seat === m.caller ? m.indicator : null,
     hand: mine ? m.hands[seat] : [],
     legal: mine ? legalCards(m, seat).map((c) => c.id) : [],
-    canReveal: mine && canReveal(m, seat), canRedeal: mine && canRedeal(m, seat),
-    counts: m.hands.map((h, i) => h.length + (m.indicator && i === m.caller ? 1 : 0)),
+    canReveal: mine && canReveal(m, seat), canOpen: mine && canOpen(m, seat), // CHANGED: canOpen replaces canRedeal
+    // ADDED: opening a random trump. Nobody is sent the three cards before one is picked. Afterwards the caller sees
+    // all three and everyone else only which one was picked (its suit is the trump).
+    picks: m.picks?.length ?? 0,
+    opened: m.opened && { index: m.opened.index, cards: mine && seat === m.caller ? m.opened.cards : null },
+    counts: m.hands.map((h, i) => h.length + (i === m.caller ? (m.indicator ? 1 : 0) + (m.picks?.length ?? 0) : 0)), // CHANGED: + picks
     table: m.table.map(mask), trickNo: m.trickNo, trickResult: m.trickResult,
     lastTrick: m.lastTrick && { ...m.lastTrick, plays: m.lastTrick.plays.map(mask) },
     taken: m.taken, wonBy: m.wonBy, pile: m.pile, usesPiles: usesPiles(m.settings),
@@ -339,10 +402,13 @@ export function viewFor(m, seat) {
     over: m.over, winner: m.winner,
     // ADDED: the deal order, so clients can animate it. Everyone sees which seat got each card; only the
     // owner sees which card it was. `from` is the dealer's seat, where the cards fly from.
+    // CHANGED: + kind, + left (cards in the deck once this deal is out); an unseen card (pick) is shown to nobody.
     deal: m.deal && {
       id: m.deal.id,
+      kind: m.deal.kind,
       from: m.deal.from,
-      cards: m.deal.steps.map((d) => ({ seat: d.seat, card: mine && d.seat === seat ? d.card : null })),
+      left: m.deck.length,
+      cards: m.deal.steps.map((d) => ({ seat: d.seat, card: mine && d.seat === seat && !d.pick ? d.card : null, ...(d.pick && { pick: true }) })),
     },
   };
 }
