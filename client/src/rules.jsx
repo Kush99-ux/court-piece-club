@@ -24,6 +24,7 @@ export const SETTINGS = [
   { key: 'calls', label: 'Voice and video call', help: 'Traditionally partners may not talk during a round, so some tables switch this off.', options: [[true, 'Allowed'], [false, 'Off']] },
   { key: 'music', label: 'Who controls the music', help: 'Songs play through YouTube for everyone who chooses to listen.', options: [['players', 'All players'], ['host', 'Host only'], ['off', 'Music off']] },
   { key: 'spectators', label: 'Spectators', options: [[true, 'Allowed'], [false, 'Not allowed']] },
+  { key: 'spectatorCards', label: 'Spectators see cards', when: (s) => s.spectators, help: 'Each spectator can follow one player and see that player’s cards, choosing again between rounds. Switch it off for serious games: a spectator could tell someone what they saw.', options: [[true, 'Allowed'], [false, 'Off']] }, // ADDED
 ];
 
 export function Rules() {

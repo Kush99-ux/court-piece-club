@@ -24,6 +24,9 @@ export class Room {
     this.hostId = null;
     this.settings = { ...DEFAULT_SETTINGS };
     this.teamNames = ['', '']; // ADDED: chosen by the teams; empty means "Team 1" / "Team 2"
+    // ADDED: spectator id -> the seat whose cards they follow. Kept when they leave, so leaving and coming back
+    // cannot be used to switch in the middle of a round. Cleared in the lobby.
+    this.watching = new Map();
     this.match = null;
     this.votes = new Set();
     this.kicked = new Set();
@@ -151,6 +154,7 @@ export class Room {
     if (occupant) this.people.delete(occupant.id);
     if (from !== null) this.seats[from] = null;
     this.seats[seat] = id;
+    this.watching.delete(id); // ADDED: players see their own cards
     this.people.get(id).ready = false;
     this.sync();
   }
@@ -163,6 +167,17 @@ export class Room {
     if (this.callSpectators() >= CALL_SPECTATORS) this.call.delete(id); // CHANGED: stays in the call if there is room
     this.seats[seat] = null;
     this.people.get(id).ready = false;
+    this.sync();
+  }
+
+  // ADDED: a spectator chooses a player to follow and then sees that player's cards. The choice is locked while a
+  // round is being played; it can change between rounds. Someone who has not chosen yet may choose at any time.
+  watch(id, seat) {
+    if (this.seatOf(id) !== null) deny('Players already see their own cards');
+    if (!this.settings.spectatorCards) deny('The host has turned off following a player’s cards');
+    if (!this.inGame) deny('You can choose a player once the game starts');
+    if (this.watching.has(id) && this.roundActive) deny('You can switch players when this round ends');
+    this.watching.set(id, seat);
     this.sync();
   }
 
@@ -230,6 +245,7 @@ export class Room {
     if (!next) deny('That setting is not valid');
     this.settings = next;
     if (!next.calls) this.call.clear();
+    if (!next.spectatorCards) this.watching.clear(); // ADDED
     if (next.music === 'off') this.music.clear();
     this.unreadyAll();
     this.sync();
@@ -257,6 +273,7 @@ export class Room {
     if (this.roundActive) deny('Finish this round first');
     this.match = null;
     this.votes.clear();
+    this.watching.clear(); // ADDED: spectators choose again in the next game
     this.unreadyAll();
     for (const p of this.people.values()) if (p.bot && this.seatOf(p.id) === null) this.people.delete(p.id);
     this.sync();
@@ -486,12 +503,14 @@ export class Room {
       return p && { id: p.id, name: p.name, bot: p.bot, ready: p.ready, online: this.online(pid), host: pid === this.hostId };
     };
     const seat = this.seatOf(id);
+    const watching = seat === null ? this.watching.get(id) ?? null : null; // ADDED
     return {
       code: this.code, you: id, seat, hostId: this.hostId, settings: this.settings,
+      watching, watchLocked: watching !== null && this.roundActive, // ADDED
       seats: this.seats.map((s) => person(s) ?? null),
       spectators: [...this.people.keys()].filter((p) => this.seatOf(p) === null).map(person),
       teams: [0, 1].map((t) => this.teamName(t)), // ADDED
-      game: this.match && engine.viewFor(this.match, seat),
+      game: this.match && this.gameView(seat, watching), // CHANGED: spectators following a player see their cards
       call: Object.fromEntries(this.call),
       music: this.music.view(),
       votes: this.seats.map((s) => !!s && (this.votes.has(s) || this.people.get(s).bot)),
@@ -501,6 +520,13 @@ export class Room {
       // reconnecting mid-deal: cards already dealt are shown straight away).
       dealClock: { left: this.inGame ? Math.max(0, this.dealUntil - this.now()) : 0, cardMs: this.config.dealCardMs, flightMs: this.config.dealFlightMs, leadMs: this.dealLead ?? 0 }, // CHANGED: + leadMs (shuffle before the cards fly)
     };
+  }
+
+  /** ADDED: a player's own view, or for a spectator the view of the player they follow, with nothing to act on. */
+  gameView(seat, watching) {
+    const view = engine.viewFor(this.match, seat ?? watching);
+    if (seat === null && view) Object.assign(view, { legal: [], canReveal: false, canRedeal: false });
+    return view;
   }
 
   sync() {

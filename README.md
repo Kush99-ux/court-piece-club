@@ -4,6 +4,8 @@ Real-time multiplayer Court Piece (Rang, Coat Pees) for four friends on four dev
 
 Modes: Single Sir, Double Sir and Hidden Trump. See [docs/RULES.md](docs/RULES.md) for exact rules, settings and assumptions.
 
+Spectators can choose one player to follow and then see that player's cards, with the table turned to that player's side. The choice is locked while a round is played and can change between rounds (in a four-round match, before each round). The host can turn this off under *House rules* (*Spectators see cards*).
+
 Every player at the table has a small hand in a circle beside their avatar. Each player can click only their own hand, at any time: everyone sees it light up, sees that player's avatar get patted and hears a clap. The clap is `client/public/sounds/pat.*`; to use a different sound, run `node scripts/import-pat-sound.mjs path/to/sound.mp3` (after `npm install --no-save ffmpeg-static`).
 
 ## Run it locally

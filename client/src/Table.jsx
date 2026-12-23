@@ -151,6 +151,7 @@ function Player({ club, person, place, seat, game: g, seconds, reactions, count,
 function Hand({ state, send, deal }) { // CHANGED: + deal
   const { confirm } = usePrefs();
   const g = state.game;
+  const viewOnly = state.seat === null; // ADDED: a spectator following a player sees the cards but cannot touch them
   const [picked, setPicked] = useState(null);
   const busy = useRef(false);
   const handRef = useRef(null); // ADDED
@@ -159,8 +160,8 @@ function Hand({ state, send, deal }) { // CHANGED: + deal
   const size = useHandSize(handRef); // ADDED
   const row = handRow(cards, size); // ADDED
   // CHANGED: nothing can be chosen or played until the deal animation has finished
-  const hiding = !deal.dealing && g.phase === 'trump' && g.turn === state.seat && state.settings.mode === 'hidden';
-  const myTurn = !deal.dealing && g.phase === 'play' && g.turn === state.seat;
+  const hiding = !viewOnly && !deal.dealing && g.phase === 'trump' && g.turn === state.seat && state.settings.mode === 'hidden'; // CHANGED: + viewOnly
+  const myTurn = !viewOnly && !deal.dealing && g.phase === 'play' && g.turn === state.seat; // CHANGED: + viewOnly
   const chosen = cards.find((c) => c.id === picked);
   const playable = (c) => hiding || (myTurn && g.legal.includes(c.id));
 
@@ -179,6 +180,7 @@ function Hand({ state, send, deal }) { // CHANGED: + deal
   return (
     <div className="hand-zone">
       <div className="hand-action">
+        {viewOnly && <WatchPicker state={state} send={send} />/* ADDED: whose cards these are, and switching between rounds */}
         {chosen && playable(chosen) && <button className="primary" onClick={() => commit(chosen.id)}>{hiding ? `Hide ${cardName(chosen)} as trump` : `Play ${cardName(chosen)}`}</button>}
         {g.canReveal && !deal.dealing && <button onClick={() => send('game:reveal')}>{g.caller === state.seat ? 'Show the trump' : 'Ask to see trump'}</button>}
         {g.canRedeal && !deal.dealing && <button onClick={() => send('game:redeal')}>Ask for a redeal</button>}
@@ -192,18 +194,40 @@ function Hand({ state, send, deal }) { // CHANGED: + deal
           // up. layoutId lets the card glide from here to the felt when played. A freshly dealt card starts where
           // the dealt card landed, in the middle of the hand, and springs into its place.
           const spot = { x: row.xs[i], y: picked === c.id ? PICK : look === 'legal' ? RAISE : 0, rotate: 0 };
+          // ADDED: for a spectator the cards are pictures, not buttons
+          const Tag = viewOnly ? motion.div : motion.button;
+          const control = viewOnly ? { role: 'img' } : { type: 'button', 'aria-disabled': look === 'illegal', 'aria-pressed': picked === c.id, onClick: () => tap(c) };
           return (
-            <motion.button key={c.id} layoutId={c.id} type="button" aria-label={`${cardName(c)}${isTrump ? ', trump' : ''}`} aria-disabled={look === 'illegal'} aria-pressed={picked === c.id}
+            <Tag key={c.id} layoutId={c.id} {...control} aria-label={`${cardName(c)}${isTrump ? ', trump' : ''}`}
               className={`card in-hand ${look} ${picked === c.id ? 'picked' : ''} ${isTrump ? 'trump-card' : ''}`}
               initial={deal.dealtIds.has(c.id) ? { x: 0, y: 0, rotate: 0 } : false}
               animate={spot}
               whileHover={look === 'legal' && picked !== c.id ? { y: RAISE - 7 } : undefined}
-              transition={{ ...SPRING, layout: FLIGHT }}
-              onClick={() => tap(c)}>
+              transition={{ ...SPRING, layout: FLIGHT }}>
               <CardFace card={c} />
-            </motion.button>
+            </Tag>
           );
         })}
+      </div>
+    </div>
+  );
+}
+
+/**
+ * ADDED: a spectator chooses a player to follow and then sees that player's cards. While a round is being played the
+ * choice is locked (just a note saying whose cards these are); between rounds it can change.
+ */
+function WatchPicker({ state, send, label }) {
+  const { seats, watching, watchLocked } = state;
+  if (watchLocked) return <p className="watch-note">Following {seats[watching].name}<span>’s cards · you can switch when this round ends</span></p>;
+  return (
+    <div className="watch-pick" role="group" aria-label="Whose cards to follow">
+      <span>{label ?? (watching === null ? 'Choose a player to follow and see their cards. You can switch between rounds.' : 'Follow:')}</span>
+      <div className="row">
+        {seats.map((p, i) => (
+          <button key={i} type="button" className={watching === i ? 'primary' : ''} aria-pressed={watching === i}
+            onClick={() => { if (watching !== i) send('room:watch', { seat: i }); }}>{p.name}</button>
+        ))}
       </div>
     </div>
   );
@@ -242,6 +266,7 @@ function Result({ club, close }) {
           {state.hostId === state.you && <button onClick={() => send('room:lobby')}>Back to lobby</button>}
           <button onClick={close}>View table</button>
         </div>
+        {seat === null && state.settings.spectatorCards && <WatchPicker state={state} send={send} label={g.over ? 'Next match, follow:' : 'Next round, follow:'} />/* ADDED */}
         {missing.length > 0 && <p className="fine" role="status">Waiting for {missing.join(', ')}</p>}
       </div>
     </div>
@@ -291,7 +316,8 @@ export default function Table({ club }) {
   useEffect(() => { if (g.phase !== 'done') setResultHidden(false); }, [g.phase]);
 
   const unread = panel === 'chat' ? 0 : chat.filter((m) => !m.system && m.at > readAt).length;
-  const placeOf = (s) => PLACES[(s - (seat ?? 0) + 4) % 4];
+  const view = seat ?? state.watching ?? null; // ADDED: whose side of the table you see: yours, or the player you follow
+  const placeOf = (s) => PLACES[(s - (view ?? 0) + 4) % 4]; // CHANGED: seat -> view
   const mine = seat !== null && g.turn === seat;
   const tr = g.trickResult;
   const toggle = (name) => setPanel(panel === name ? null : name);
@@ -360,7 +386,7 @@ export default function Table({ club }) {
               <AnimatePresence initial={false} custom={sweepTo}>
                 {g.table.map((p) => {
                   const key = `${g.round}-${g.trickNo}-${p.seat}`;
-                  const mineCard = p.seat === seat && !!p.card;
+                  const mineCard = p.seat === view && !!p.card; // CHANGED: seat -> view (a followed card glides from the hand too)
                   const hop = !onTableAtStart.current.has(key);
                   return (
                     <motion.div key={key} layoutId={mineCard ? p.card.id : undefined} custom={sweepTo} variants={PLAYED}
@@ -382,7 +408,10 @@ export default function Table({ club }) {
           )}
         </div>
         </div></div>{/* CHANGED: closes .rail and .rim */}
-        {seat !== null ? <Hand state={state} send={send} deal={deal} /> : <p className="spectating">You are watching. Players’ cards stay private.</p>}
+        {/* CHANGED: a spectator who follows a player sees that player's cards (view only); otherwise they can choose one */}
+        {seat !== null || state.watching !== null ? <Hand state={state} send={send} deal={deal} />
+          : state.settings.spectatorCards ? <div className="spectating"><WatchPicker state={state} send={send} /></div>
+          : <p className="spectating">You are watching. Players’ cards stay private.</p>}
         {g.phase === 'done' && (resultHidden
           ? <button className="primary show-result" onClick={() => setResultHidden(false)}>Show result</button>
           : <Result club={club} close={() => setResultHidden(true)} />)}
@@ -422,7 +451,7 @@ export default function Table({ club }) {
         </Modal>
       )}
       {/* ADDED: the cards flying out during a deal */}
-      {deal.dealing && deal.animated && <DealLayer key={deal.run.key} run={deal.run} cards={g.deal.cards} me={seat} />}
+      {deal.dealing && deal.animated && <DealLayer key={deal.run.key} run={deal.run} cards={g.deal.cards} me={view} />}{/* CHANGED: seat -> view */}
       {modal === 'leave' && (
         <Modal key="leave" title="Leave this table?" onClose={() => setModal(null)}>
           <p>{seat === null ? 'You can come back with the same link.' : 'A bot will take your seat for the rest of the round. If you only need a moment, just reopen the link later instead.'}</p>

@@ -372,6 +372,18 @@ button.pat-btn:active { transform: scale(.9); }
 .count { display: inline-block; }
 .confetti { position: fixed; inset: 0; width: 100%; height: 100%; z-index: 90; pointer-events: none; }
 .spectating { text-align: center; padding: 18px; color: var(--room-dim); }
+/* ADDED: a spectator choosing whose cards to follow. Under the table it sits where the hand would be; above a
+   followed hand it is a small leather note (locked during a round) or the player buttons (between rounds). */
+.watch-pick { display: grid; justify-items: center; gap: 8px; }
+.watch-pick > span { color: var(--room-dim); }
+.watch-pick .row { justify-content: center; gap: 8px; }
+.hand-action .watch-pick { pointer-events: auto; padding: 6px 10px; border-radius: 16px; background: var(--leather-bg); border: 1px solid var(--brass-line); box-shadow: 0 4px 14px rgba(0, 0, 0, .55); }
+.hand-action .watch-pick > span { font-size: 13px; }
+.hand-action .watch-pick button { min-height: 34px; padding: 0 14px; font-size: 14px; }
+.watch-note { margin: 0; padding: 5px 14px; border-radius: 999px; font-size: 13px; color: var(--room-ink); background: var(--leather-bg); border: 1px solid var(--brass-line); box-shadow: 0 4px 14px rgba(0, 0, 0, .55); }
+@media (max-width: 620px), (max-height: 520px) { .watch-note { padding: 3px 12px; font-size: 12px; white-space: nowrap; } .watch-note span { display: none; } } /* one short line on small screens */
+.result .watch-pick { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line, rgba(201, 163, 94, .3)); }
+.result .watch-pick > span { color: var(--dim); }
 .panel { display: flex; flex-direction: column; gap: 10px; min-height: 0; padding: 12px 14px; color: var(--text); background: var(--surface); border-left: 1px solid var(--brass-line); } /* CHANGED: brass edge */
 .panel header { display: flex; justify-content: space-between; align-items: center; } .panel h2 { font-size: 22px; }
 .result { position: absolute; inset: 0; z-index: 40; display: grid; place-items: safe center; padding: 14px; background: #0a0d0bb8; overflow: auto; animation: fade .3s; }

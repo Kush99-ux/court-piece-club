@@ -201,6 +201,52 @@ test('private hands and tokens never reach another player or a spectator', async
   }
 });
 
+// ADDED
+test('spectators follow one player: only that hand, locked during a round, chosen again between rounds', async (t) => {
+  const { begin, client } = await club(t);
+  const { ps, code } = await begin();
+  const w = await client('Watcher');
+  await w.ok('room:join', { code, name: 'Watcher' });
+  await w.until((c) => c.state?.game);
+  assert.equal(w.state.watching, null);
+  await ps[0].denied('room:watch', { seat: 1 }, /Players already/);
+  await w.denied('room:watch', { seat: 9 }, /seat/i);
+  // Trump chosen and all 13 cards dealt, so every hand is full.
+  const caller = ps.find((p) => p.state.game.caller === p.state.seat);
+  await caller.ok('game:trump', { choice: 'S' });
+  await Promise.all(ps.map((p) => p.until((c) => c.state.game.phase === 'play' && c.state.game.hand.length === 13)));
+  const seat = (caller.state.seat + 2) % 4; // not the caller, so not whoever is on turn
+  await w.ok('room:watch', { seat }); // a first choice can be made mid-round
+  await w.until((c) => c.state.watching === seat && c.state.watchLocked && c.state.game.hand.length === 13);
+  assert.deepEqual(w.state.game.hand.map((c) => c.id), ps[seat].state.game.hand.map((c) => c.id));
+  assert.deepEqual(w.state.game.legal, []);
+  assert.equal(w.state.game.canReveal, false);
+  const raw = JSON.stringify(w.log);
+  for (const q of ps.filter((p) => p.state.seat !== seat)) for (const c of q.state.game.hand) assert.ok(!raw.includes(`"${c.id}"`), 'leaked card');
+  await w.denied('game:play', { cardId: w.state.game.hand[0].id }, /Spectators/);
+  await w.denied('room:watch', { seat: (seat + 1) % 4 }, /when this round ends/);
+  // Leaving and coming back does not unlock it.
+  await w.ok('room:leave');
+  const back = await client('Watcher', w.session.token);
+  await back.ok('room:join', { code, name: 'Watcher' });
+  await back.until((c) => c.state?.watching === seat && c.state.watchLocked);
+  await back.denied('room:watch', { seat: (seat + 1) % 4 }, /when this round ends/);
+  // Between rounds the choice can change.
+  await playRound(ps);
+  await back.until((c) => c.state.game.phase === 'done' && !c.state.watchLocked);
+  await back.ok('room:watch', { seat: (seat + 1) % 4 });
+  await back.until((c) => c.state.watching === (seat + 1) % 4);
+  // The lobby clears it, and the host can turn it off.
+  await ps[0].ok('room:lobby');
+  await back.until((c) => !c.state.game && c.state.watching === null);
+  await back.denied('room:watch', { seat: 0 }, /once the game starts/);
+  await ps[0].ok('room:settings', { spectatorCards: false });
+  for (const p of ps) await p.ok('room:ready', { ready: true });
+  await ps[0].ok('room:start');
+  await back.until((c) => c.state.game);
+  await back.denied('room:watch', { seat: 0 }, /turned off/);
+});
+
 test('out-of-turn, foreign, duplicate and malformed plays are refused', async (t) => {
   const { begin } = await club(t);
   const { ps } = await begin();

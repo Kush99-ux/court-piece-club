@@ -18,6 +18,7 @@ export const SETTING_OPTIONS = {
   turnTimer: [0, 15, 30, 45, 60, 90],
   botTakeover: [true, false],
   spectators: [true, false],
+  spectatorCards: [true, false], // ADDED: a spectator may follow one player and see that player's cards
   calls: [true, false],
   music: ['players', 'host', 'off'],
 };
