@@ -25,6 +25,7 @@ const ICONS = {
   swap: 'M7 4L3 8l4 4M3 8h14M17 12l4 4-4 4M21 16H7',
   chevron: 'M6 9l6 6 6-6', // ADDED
   pencil: 'M4 20l1-4L16 5l3 3L8 19zM14 7l3 3', // ADDED
+  hand: 'M8 15.5V6a1.5 1.5 0 0 1 3 0v5M11 11V4.5a1.5 1.5 0 0 1 3 0V11M14 11V5.5a1.5 1.5 0 0 1 3 0V11.5M17 11.5V8.5a1.5 1.5 0 0 1 3 0V14c0 4.4-3.1 8-7.5 8h-.6c-2.4 0-4-.9-5.5-2.7l-3.1-3.9a1.6 1.6 0 0 1 2.4-2.1L8 15.5', // ADDED: an open hand, for a pat on the back
   gear: 'M4 7h8M18 7h2M4 17h2M12 17h8M15 10a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM9 20a3 3 0 1 0 0-6 3 3 0 0 0 0 6z',
 };
 export const Icon = ({ name }) => <svg className="icon" viewBox="0 0 24 24" aria-hidden="true"><path d={ICONS[name]} /></svg>;

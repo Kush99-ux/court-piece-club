@@ -4,6 +4,8 @@ Real-time multiplayer Court Piece (Rang, Coat Pees) for four friends on four dev
 
 Modes: Single Sir, Double Sir and Hidden Trump. See [docs/RULES.md](docs/RULES.md) for exact rules, settings and assumptions.
 
+Each player at the table has a small hand beside their avatar. Anyone in the room can click it at any time to pat that player on the back: everyone sees the avatar get patted and hears it.
+
 ## Run it locally
 
 You need [Node.js](https://nodejs.org) 22.9 or newer.

@@ -1,9 +1,9 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'; // CHANGED: + useLayoutEffect
-import { AnimatePresence, motion } from 'motion/react'; // ADDED
+import { animate, AnimatePresence, motion, useReducedMotion } from 'motion/react'; // ADDED (CHANGED: + animate, useReducedMotion)
 import { Card, CardBack, CardFace, cardName, sortHand, Suit, SUIT_NAMES } from './Card.jsx';
 import { CentreDeck, CountUp, DealLayer, FlipCard, useDeal } from './motion.jsx'; // ADDED (CHANGED: + CentreDeck)
 import { celebrate } from './celebrate.js'; // ADDED
-import { IconButton, Modal, PrefButtons, Segmented, TeamNameForm, toggleFullscreen, useCountdown } from './ui.jsx'; // CHANGED: + Segmented
+import { Icon, IconButton, Modal, PrefButtons, Segmented, TeamNameForm, toggleFullscreen, useCountdown } from './ui.jsx'; // CHANGED: + Segmented, Icon
 import { CallBar, CallWatchers, Face } from './CallUi.jsx';
 import { ChatPanel, HistoryPanel, roundLabel, StatsPanel } from './Panels.jsx';
 import { MusicPanel } from './Music.jsx';
@@ -107,13 +107,33 @@ const PLAYED = {
 };
 const FLIGHT = { duration: 0.42, ease: [0.2, 0.8, 0.3, 1] };
 
-function Player({ club, person, place, seat, game: g, seconds, reactions, count }) { // CHANGED: + count
+// ADDED: a pat squashes the avatar down a little twice, in time with the two taps of the pat sound.
+const PAT_SQUISH = { scaleY: [1, 0.9, 1.02, 0.92, 1], scaleX: [1, 1.05, 0.99, 1.04, 1] };
+const PAT_TIMING = { duration: 0.42, times: [0, 0.08, 0.26, 0.42, 1], ease: 'easeOut' };
+
+function Player({ club, person, place, seat, game: g, seconds, reactions, count, pats, onPat, you }) { // CHANGED: + count, pats, onPat, you
   const active = g.turn === seat;
+  const ringRef = useRef(null); // ADDED
+  const reduce = useReducedMotion(); // ADDED
+  const pat = pats.filter((p) => p.seat === seat).at(-1); // ADDED: the latest pat for this player, while it shows
+  useEffect(() => { // ADDED
+    if (!pat || reduce || !ringRef.current) return undefined;
+    const run = animate(ringRef.current, PAT_SQUISH, PAT_TIMING);
+    return () => run.stop();
+  }, [pat?.key]); // eslint-disable-line react-hooks/exhaustive-deps
+  const patLabel = seat === you ? 'Pat yourself on the back' : `Pat ${person.name} on the back`; // ADDED
   return (
     <div className={`player ${place} ${active ? 'active' : ''} ${person.online ? '' : 'away'}`}>
-      <div className="ring" data-seat={seat}>{/* CHANGED: data-seat marks where dealt cards fly to and from */}
-        <Face person={person} club={club} />
-        {active && seconds !== null && <i className={seconds < 6 ? 'clock low' : 'clock'}>{Math.ceil(seconds)}</i>}
+      <div className="face-wrap">{/* ADDED: holds the avatar and the hand beside it, so only the avatar is patted */}
+        <div className="ring" data-seat={seat} ref={ringRef}>{/* CHANGED: data-seat marks where dealt cards fly to and from (+ ref) */}
+          <Face person={person} club={club} />
+          {active && seconds !== null && <i className={seconds < 6 ? 'clock low' : 'clock'}>{Math.ceil(seconds)}</i>}
+        </div>
+        {/* ADDED: the hand in a circle. Anyone can click it at any time; everyone sees the pat and hears it. */}
+        <button type="button" className={`pat-btn ${pat ? 'lit' : ''}`} aria-label={patLabel} title={patLabel} onClick={() => onPat(seat)}>
+          <Icon name="hand" />
+        </button>
+        {pat && <span key={pat.key} className="pat-hand" aria-hidden="true"><Icon name="hand" /></span>/* ADDED */}
       </div>
       <div className="plate">
         <b>{person.name}</b>
@@ -244,7 +264,7 @@ function statusLine({ game: g, seats, seat, settings }, dealing) { // CHANGED: +
 }
 
 export default function Table({ club }) {
-  const { state, send, leave, chat, reactions, toast } = club;
+  const { state, send, leave, chat, reactions, pats, toast } = club; // CHANGED: + pats
   const { game: g, seats, seat, settings, teams } = state; // CHANGED: + teams
   const prefs = usePrefs();
   const seconds = useCountdown(state);
@@ -256,6 +276,13 @@ export default function Table({ club }) {
   const centerRef = useRef(null); // ADDED
   const onTableAtStart = useRef(new Set(g.table.map((p) => `${g.round}-${g.trickNo}-${p.seat}`))); // ADDED
   useTableSounds(state);
+  // ADDED: clicks on a hand closer together than this are ignored, which keeps everyone under the server's limit
+  const patAt = useRef(0);
+  const patSeat = (s) => {
+    if (Date.now() - patAt.current < 700) return;
+    patAt.current = Date.now();
+    send('pat', { seat: s });
+  };
   useCelebrations(state); // ADDED
   // ADDED: shuffle and per-card flicks, scheduled in step with the deal animation (cancelled if it is replaced)
   useEffect(() => (deal.animated ? playDeal(deal.run) : undefined), [deal.run?.key]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -320,7 +347,7 @@ export default function Table({ club }) {
             {/* CHANGED: printed on the felt, e.g. "Hearts are trump" */}
             <span>{g.indicator ? 'Your hidden trump' : g.hiddenCard ? 'Trump is hidden' : g.trump ? `${SUIT_NAMES[g.trump]} ${g.tieBreak ? 'drawn as' : 'are'} trump` : 'Trump not chosen yet'}</span>
           </div>
-          {seats.map((p, i) => <Player key={i} club={club} person={p} place={placeOf(i)} seat={i} game={g} seconds={seconds} reactions={reactions} count={g.counts[i] - deal.pendingCount(i)} />)}{/* CHANGED: + count */}
+          {seats.map((p, i) => <Player key={i} club={club} person={p} place={placeOf(i)} seat={i} game={g} seconds={seconds} reactions={reactions} count={g.counts[i] - deal.pendingCount(i)} pats={pats} onPat={patSeat} you={seat} />)}{/* CHANGED: + count, pats, onPat, you */}
           <CentreDeck run={deal.run} phase={g.phase} />{/* ADDED: the deck in the middle while dealing and while trump is chosen */}
           <div className="center" ref={centerRef}>
             {/* CHANGED: a small neat stack of backs with printed text, e.g. "3 in the pile" */}

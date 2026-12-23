@@ -8,6 +8,7 @@ const tokenNow = () => storage.get('cpc-token', 'sessionStorage') || storage.get
 // CHANGED: autoConnect off. The socket connects once the page is listening (see useClub), otherwise a slow device
 // could miss the server's first message and stay on "Connecting to the club…".
 const socket = io({ auth: (cb) => cb({ token: tokenNow() }), reconnectionDelayMax: 4000, autoConnect: false });
+export const PAT_MS = 1100; // ADDED: how long a pat lights the hand and shows on the avatar
 const roomInUrl = () => new URLSearchParams(location.search).get('room')?.toUpperCase() || '';
 
 function setUrl(code) {
@@ -21,6 +22,7 @@ export function useClub() {
   const [state, setState] = useState(null);
   const [chat, setChat] = useState([]);
   const [reactions, setReactions] = useState([]);
+  const [pats, setPats] = useState([]); // ADDED: recent pats on the back, each shown for PAT_MS
   const [toasts, setToasts] = useState([]);
   const [replaced, setReplaced] = useState(false);
   const [listening, setListening] = useState(false); // to the table's music; a choice made afresh on each visit
@@ -114,6 +116,13 @@ export function useClub() {
         setReactions((x) => [...x.slice(-7), item]);
         setTimeout(() => setReactions((x) => x.filter((y) => y !== item)), 2600);
       },
+      // ADDED: someone patted a player. Everyone hears it; the hand lights up and the avatar is patted.
+      pat: (p) => {
+        const item = { ...p, key: Math.random() };
+        setPats((x) => [...x.slice(-7), item]);
+        setTimeout(() => setPats((x) => x.filter((y) => y !== item)), PAT_MS);
+        playSound('pat');
+      },
       kicked: () => exit('The host removed you from the room'),
       closed: ({ reason }) => exit(reason),
       replaced: () => { isReplaced.current = true; call.current.stop(); setReplaced(true); },
@@ -125,7 +134,8 @@ export function useClub() {
 
   return {
     music: { listening, listen: () => setListening(true), stop: () => setListening(false) },
-    call: call.current, status, state, chat, reactions, toasts, replaced, restoring, toast, send, create, join, leave,
+    call: call.current, status, state, chat, reactions, pats, toasts, // CHANGED: + pats
+    replaced, restoring, toast, send, create, join, leave,
     invitedTo: roomInUrl(),
     useHere: () => location.reload(),
     /** Gives this tab its own identity, so one browser can hold two players. */

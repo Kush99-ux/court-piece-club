@@ -416,6 +416,12 @@ export class Room {
 
   react(id, emoji) { this.broadcast('reaction', { from: id, seat: this.seatOf(id), emoji }); }
 
+  // ADDED: anyone in the room, players and spectators, can pat a seated player (bots included) at any time.
+  pat(id, seat) {
+    if (!this.seats[seat]) deny('Nobody is sitting there');
+    this.broadcast('pat', { from: id, by: this.seatOf(id), seat });
+  }
+
   broadcast(event, payload) {
     for (const p of this.people.values()) if (p.socketId) this.emit(p.socketId, event, payload);
   }

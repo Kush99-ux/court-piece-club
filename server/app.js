@@ -57,6 +57,7 @@ export function createApp(overrides = {}) {
   const signalLimit = new RateLimiter(400, 10_000);
   const chatLimit = new RateLimiter(config.chatPerTenSeconds, 10_000);
   const songLimit = new RateLimiter(10, 60_000);
+  const patLimit = new RateLimiter(15, 10_000); // ADDED: pats on the back, a little under two a second
   const createLimit = new RateLimiter(config.roomsPerMinute, 60_000);
   const joinLimit = new RateLimiter(config.joinsPerMinute, 60_000);
 
@@ -176,6 +177,11 @@ export function createApp(overrides = {}) {
       if (!chatLimit.allow(`r:${id}`)) bad('Too many reactions');
       r.react(id, emoji);
     });
+    // ADDED: a pat on the back for the player in `seat`, which everyone in the room sees and hears.
+    on('pat', ({ seat }) => {
+      if (!isSeat(seat)) bad('Pick a player to pat');
+      current().pat(id, seat);
+    }, patLimit);
     // Adding a song waits for YouTube, so the room is checked again before anything changes.
     socket.on('music:add', async (payload, ack) => {
       const reply = typeof ack === 'function' ? ack : () => {};
