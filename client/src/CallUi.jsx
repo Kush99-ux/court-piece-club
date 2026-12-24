@@ -41,14 +41,27 @@ export function Face({ person, club }) {
   );
 }
 
-/** ADDED: spectators who are in the call, shown beside the table so everyone knows who is listening. */
+/**
+ * ADDED: spectators who are in the call, shown beside the table so everyone knows who is listening.
+ * CHANGED: now every spectator, with whose cards they follow (or who they are asking), so players can see it too.
+ */
+const SHOWN = 5;
 export function CallWatchers({ club }) {
   const { state } = club;
-  const inCall = state.spectators.filter((p) => state.call[p.id]);
-  if (!inCall.length) return null;
+  const list = state.spectators;
+  if (!list.length) return null;
+  const doing = (p) => (p.watching !== null && p.watching !== undefined ? `following ${state.seats[p.watching]?.name}`
+    : p.asking !== null && p.asking !== undefined ? `asking ${state.seats[p.asking]?.name}` : 'watching');
+  const more = list.length - SHOWN;
   return (
-    <ul className="watchers" aria-label="Spectators in the call">
-      {inCall.map((p) => <li key={p.id} title={`${p.name} is watching`}><Face person={p} club={club} /><span>{p.name}{p.id === state.you && ' (you)'}</span></li>)}
+    <ul className="watchers" aria-label="Spectators">
+      {list.slice(0, more > 0 ? SHOWN - 1 : SHOWN).map((p) => (
+        <li key={p.id} title={`${p.name} is ${doing(p)}`}>
+          <Face person={p} club={club} />
+          <span><b>{p.name}{p.id === state.you && ' (you)'}</b> <small>{doing(p)}</small></span>
+        </li>
+      ))}
+      {more > 0 && <li className="more" title={list.slice(SHOWN - 1).map((p) => `${p.name} is ${doing(p)}`).join('\n')}><span>+{more + 1} more</span></li>}
     </ul>
   );
 }

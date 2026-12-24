@@ -180,7 +180,13 @@ export function createApp(overrides = {}) {
       r.react(id, emoji);
     });
     // ADDED: a spectator chooses whose cards to follow
-    on('room:watch', ({ seat }) => { current().watch(id, seatArg(seat)); });
+    on('room:watch', ({ seat }) => current().watch(id, seatArg(seat))); // CHANGED: replies { asked } when the player must agree
+    // ADDED: a player chooses who may follow their cards, and answers spectators who ask
+    on('room:follow', ({ mode }) => {
+      if (!['open', 'ask', 'hidden'].includes(mode)) bad('Unknown choice');
+      current().setFollow(id, mode);
+    });
+    on('room:answer', ({ spectator, allow }) => { current().answer(id, textArg(spectator), allow === true); });
     // ADDED: a player's pat (the hand beside their own avatar), which everyone in the room sees and hears.
     on('pat', () => { current().pat(id); }, patLimit);
     // Adding a song waits for YouTube, so the room is checked again before anything changes.
@@ -188,7 +194,7 @@ export function createApp(overrides = {}) {
       const reply = typeof ack === 'function' ? ack : () => {};
       try {
         if (!eventLimit.allow(id)) bad('Slow down a little');
-        current().requireDj(id);
+        current().requireAdder(id); // CHANGED: spectators may add songs too
         const videoId = videoIdOf(payload?.link) ?? bad('Paste a link to a YouTube video');
         if (!songLimit.allow(id)) bad('You are adding songs too quickly');
         const title = await lookUp(videoId, config.youtubeFetch);

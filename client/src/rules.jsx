@@ -26,6 +26,9 @@ export const SETTINGS = [
   { key: 'spectatorCards', label: 'Spectators see cards', when: (s) => s.spectators, help: 'Each spectator can follow one player and see that player’s cards, choosing again between rounds. Switch it off for serious games: a spectator could tell someone what they saw.', options: [[true, 'Allowed'], [false, 'Off']] }, // ADDED
 ];
 
+/** ADDED: a player's own choice of who may follow their cards. Saved on their device and used in every room. */
+export const FOLLOW_OPTIONS = [['open', 'Anyone'], ['ask', 'Ask me first'], ['hidden', 'No one']];
+
 export function Rules() {
   return (
     <div className="rules">

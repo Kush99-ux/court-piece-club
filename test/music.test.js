@@ -44,7 +44,6 @@ test('room permissions: players, host only, off, and removing songs', async () =
   let now = 0;
   const room = new Room('ABC234', { emit: () => {}, config, now: () => now });
   for (const n of ['a', 'b', 'c', 'd', 'watcher']) room.join(n, n, `s-${n}`);
-  assert.throws(() => room.addSong('watcher', ID, 'T'), /seated/);
   room.addSong('b', ID, 'One');
   room.addSong('b', ID, 'Two');
   const [two] = room.music.queue;
@@ -59,8 +58,15 @@ test('room permissions: players, host only, off, and removing songs', async () =
   assert.ok(room.music.current, 'spectators cannot end a song');
   await room.songEnded('c', key);
   assert.equal(room.music.current, null);
+  // ADDED: a spectator can add songs and remove their own, but not control playback
+  room.addSong('watcher', ID, 'Theirs');
+  room.addSong('watcher', ID, 'Queued');
+  assert.throws(() => room.controlMusic('watcher', 'pause', room.music.current.key), /seated/);
+  room.controlMusic('watcher', 'remove', room.music.queue[0].key);
+  assert.equal(room.music.queue.length, 0);
   room.updateSettings('a', { music: 'host' });
   assert.throws(() => room.addSong('b', ID, 'T'), /host/);
+  assert.throws(() => room.addSong('watcher', ID, 'T'), /host/); // ADDED
   room.addSong('a', ID, 'T');
   room.updateSettings('a', { music: 'off' });
   assert.equal(room.stateFor('b').music.current, null);

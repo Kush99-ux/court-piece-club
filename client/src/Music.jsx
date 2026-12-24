@@ -5,6 +5,8 @@ import { Jukebox } from './youtube.js';
 
 /** May this person add, pause and skip? The server checks again. */
 const canControl = ({ settings, seat, hostId, you }) => settings.music === 'players' ? seat !== null : settings.music === 'host' && hostId === you;
+// ADDED: when every player controls the music, spectators can add songs too (and remove their own), but not pause or skip
+const canAdd = ({ settings, hostId, you }) => settings.music === 'players' || (settings.music === 'host' && hostId === you);
 
 const credit = (song) => (song.byName ? `Added by ${song.byName}` : 'Picked by YouTube autoplay');
 
@@ -53,6 +55,7 @@ export function MusicPanel({ club }) {
   const [privacy, setPrivacy] = useState(false);
   if (state.settings.music === 'off') return <p className="empty-note">The host turned music off for this room.</p>;
   const inCharge = canControl(state);
+  const adding = canAdd(state); // ADDED
   const add = async (e) => {
     e.preventDefault();
     if (!link.trim() || busy) return;
@@ -63,21 +66,22 @@ export function MusicPanel({ club }) {
   };
   return (
     <div className="music-panel">
-      {inCharge ? (
+      {adding ? ( // CHANGED: inCharge -> adding
         <form onSubmit={add}>
           <input aria-label="YouTube link" value={link} maxLength={500} inputMode="url" autoComplete="off" placeholder="Paste a YouTube link" onChange={(e) => setLink(e.target.value)} />
           <button className="primary" disabled={busy || !link.trim()}>{busy ? 'Adding…' : 'Add'}</button>
         </form>
       ) : <p className="fine">{state.settings.music === 'host' ? 'Only the host controls the music.' : 'Only seated players control the music.'}</p>}
       {current && !music.listening && <button type="button" className="primary" onClick={music.listen}><Icon name="music" /> Listen with the table</button>}
-      {!current && <p className="empty-note">Nothing is playing yet.{inCharge && ' Open YouTube, copy a song’s link and paste it above.'}</p>}
+      {adding && !inCharge && <p className="fine">Spectators can add songs. Players pause and skip them.</p>/* ADDED */}
+      {!current && <p className="empty-note">Nothing is playing yet.{adding && ' Open YouTube, copy a song’s link and paste it above.'}</p>}
       {current && (
         <ol className="queue">
           <li className="now"><span><b>{current.title}</b><small>{state.music.playing ? 'Playing' : 'Paused'} · {credit(current)}</small></span></li>
           {queue.map((s) => (
             <li key={s.key}>
               <span><b>{s.title}</b><small>Added by {s.byName}</small></span>
-              {inCharge && (s.by === state.you || state.hostId === state.you) && <IconButton icon="close" label={`Remove ${s.title}`} onClick={() => send('music:control', { action: 'remove', key: s.key })} />}
+              {adding && (s.by === state.you || state.hostId === state.you) && <IconButton icon="close" label={`Remove ${s.title}`} onClick={() => send('music:control', { action: 'remove', key: s.key })} />}
             </li>
           ))}
         </ol>

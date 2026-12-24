@@ -10,7 +10,7 @@ export const storage = {
 
 const touch = window.matchMedia?.('(pointer: coarse)').matches;
 const load = () => {
-  const defaults = { theme: 'dark', sound: true, confirm: !!touch, felt: 'green', musicVolume: 50, ptt: false, pttKey: DEFAULT_KEY }; // CHANGED: + felt, push to talk and its key
+  const defaults = { theme: 'dark', sound: true, confirm: !!touch, felt: 'green', musicVolume: 50, ptt: false, pttKey: DEFAULT_KEY, follow: 'open' }; // CHANGED: + felt, push to talk and its key, who may follow your cards
   try { return { ...defaults, ...JSON.parse(storage.get('cpc-prefs') || '{}') }; } catch { return defaults; }
 };
 

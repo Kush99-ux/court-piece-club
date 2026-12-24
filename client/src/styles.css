@@ -246,6 +246,16 @@ video { display: block; width: 100%; height: 100%; object-fit: cover; } video.mi
 /* ADDED: spectators in the call: a row between the score bar and the table */
 .watchers { list-style: none; display: flex; justify-content: center; gap: 6px 18px; margin: -6px 0 8px; padding: 0; color: var(--room-dim); font-size: 14px; } .watchers li { display: flex; align-items: center; gap: 8px; min-width: 0; } .watchers li > span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .watchers .avatar { width: 34px; height: 34px; font-size: 17px; } .watchers .video-btn { --size: 44px; }
+/* ADDED: the spectator row now shows every spectator and whose cards they follow */
+.watchers b { font-weight: 600; color: var(--room-ink); } .watchers small { font-size: 12.5px; color: var(--room-dim); }
+.watchers .more span { padding: 3px 10px; border: 1px solid var(--brass-line); border-radius: 999px; font-size: 13px; }
+/* ADDED: a spectator asking to follow your cards: a leather card in the table's top right corner, clear of the
+   messages at the top centre (on phones those sit higher, over the score bar). */
+.follow-asks { position: absolute; z-index: 50; top: 10px; right: 20px; display: grid; gap: 8px; width: min(340px, calc(100% - 24px)); }
+@media (max-width: 620px) { .follow-asks { right: 12px; } }
+.follow-ask { padding: 12px 14px; border-radius: 14px; color: var(--room-ink); background: var(--leather-bg); border: 1px solid var(--brass-line); box-shadow: 0 10px 30px rgba(0, 0, 0, .6); animation: fade .2s ease-out; }
+.follow-ask p { margin: 0 0 10px; } .follow-ask .row { justify-content: flex-end; gap: 8px; } .follow-ask button { min-height: 38px; }
+.follow-tag { margin-left: 6px; font-size: 10.5px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; opacity: .75; }
 .felt-wrap { position: relative; display: flex; flex-direction: column; min-height: 0; padding: 16px 16px 0; } /* CHANGED: the room shows through */
 /* ADDED: walnut rim with a big soft shadow onto the room, and a padded leather rail with a stitch line */
 .rim { position: relative; flex: 1; min-height: 0; display: flex; padding: 10px; border-radius: 150px; box-shadow: 0 26px 60px rgba(0, 0, 0, .65), 0 6px 14px rgba(0, 0, 0, .5), inset 0 1px 0 rgba(255, 220, 170, .22), inset 0 -2px 3px rgba(0, 0, 0, .5);
@@ -549,7 +559,7 @@ button.pat-btn:active { transform: scale(.9); }
 @media (max-height: 520px) {
   .game { --tn: clamp(44px, calc((100vw - 640px) / 2 + 50px), 120px); } .with-music .game { --tn: clamp(44px, calc((100vw - 860px) / 2 + 50px), 120px); }
   /* sideways phones: a column right of the table, like the call buttons on the left */
-  .watchers { position: absolute; right: 8px; top: 6px; flex-direction: column; width: 44px; margin: 0; } .watchers li { justify-content: center; } .watchers li > span:last-child { display: none; } .felt-wrap:has(.watchers) .rim { margin-right: 46px; }
+  .watchers { position: absolute; right: 8px; top: 6px; flex-direction: column; width: 44px; margin: 0; } .watchers li { justify-content: center; } .watchers li > span:last-child { display: none; } .felt-wrap:has(.watchers) .rim { margin-right: 46px; } .watchers li.more > span:last-child { display: block; padding: 2px 4px; font-size: 11px; } /* ADDED */
 }
 /* ADDED: room for the microphone arrow during a call on the narrowest phones: the trick number without its label */
 @media (max-width: 385px) and (min-height: 521px) { .bar-left:has([role='group']) ~ .scores .mid span { display: none; } }

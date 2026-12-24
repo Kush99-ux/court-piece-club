@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { io } from 'socket.io-client';
-import { storage } from './store.js';
+import { getPrefs, storage } from './store.js'; // CHANGED: + getPrefs
 import { playSound } from './sound.js';
 import { Call } from './call.js';
 
@@ -30,6 +30,7 @@ export function useClub() {
   const [restoring, setRestoring] = useState(() => !!roomInUrl() && storage.get('cpc-room') === roomInUrl());
   const inRoom = useRef(null);
   const isReplaced = useRef(false);
+  const followSent = useRef(''); // ADDED: the room where your saved "who may follow your cards" choice was sent
 
   const toast = useCallback((text, kind = 'info') => {
     const id = Math.random();
@@ -104,6 +105,13 @@ export function useClub() {
         if (isReplaced.current) return;
         setState({ ...s, receivedAt: Date.now() });
         call.current.update(s);
+        // ADDED: your saved choice of who may follow your cards applies in every room, once you have a seat
+        const mine = s.seat !== null && s.seats[s.seat];
+        const want = getPrefs().follow;
+        if (mine && mine.follow !== want && followSent.current !== `${s.code}/${s.you}`) {
+          followSent.current = `${s.code}/${s.you}`;
+          socket.emit('room:follow', { mode: want }, () => {});
+        }
       },
       'call:signal': (m) => call.current.signal(m),
       'chat:history': setChat,
@@ -123,6 +131,7 @@ export function useClub() {
         setTimeout(() => setPats((x) => x.filter((y) => y !== item)), PAT_MS);
         playSound('pat');
       },
+      tell: ({ text, kind }) => toast(text, kind), // ADDED: a message for you alone
       kicked: () => exit('The host removed you from the room'),
       closed: ({ reason }) => exit(reason),
       replaced: () => { isReplaced.current = true; call.current.stop(); setReplaced(true); },

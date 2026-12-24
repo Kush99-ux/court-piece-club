@@ -314,6 +314,47 @@ test('spectators follow one player: only that hand, locked during a round, chose
   await back.denied('room:watch', { seat: 0 }, /turned off/);
 });
 
+// ADDED
+test('players decide who follows their cards: anyone, ask first, or nobody', async (t) => {
+  const { begin, client } = await club(t);
+  const { ps, code } = await begin();
+  const [w, v] = [await client('Wren'), await client('Vera')];
+  for (const c of [w, v]) { await c.ok('room:join', { code, name: c.name }); await c.until((x) => x.state?.game); }
+  await ps[1].denied('room:follow', { mode: 'secret' }, /Unknown/);
+  // Nobody: refused, and anyone already following is dropped.
+  await w.ok('room:watch', { seat: 1 });
+  await w.until((x) => x.state.watching === 1);
+  await ps[0].until((x) => x.state.spectators.some((p) => p.name === 'Wren' && p.watching === 1)); // everyone sees it
+  await ps[1].ok('room:follow', { mode: 'hidden' });
+  await w.until((x) => x.state.watching === null && x.got('tell', (m) => /hidden their cards/.test(m.text)));
+  await v.denied('room:watch', { seat: 1 }, /keeps their cards private/);
+  await ps[0].until((x) => x.state.seats[1].follow === 'hidden');
+  // Ask first: the player sees the request; no cards until they agree.
+  await ps[2].ok('room:follow', { mode: 'ask' });
+  const r = await w.ok('room:watch', { seat: 2 });
+  assert.equal(r.asked, true);
+  await ps[2].until((x) => x.state.requests.some((q) => q.name === 'Wren'));
+  await ps[0].until((x) => x.state.spectators.some((p) => p.name === 'Wren' && p.asking === 2 && p.watching === null));
+  assert.equal(w.state.watching, null);
+  await ps[1].denied('room:answer', { spectator: w.session.id, allow: true }, /gone/); // not theirs to answer
+  await ps[2].ok('room:answer', { spectator: w.session.id, allow: false });
+  await w.until((x) => x.got('tell', (m) => /rather keep their cards private/.test(m.text)));
+  await w.denied('room:watch', { seat: 2 }, /ask again in a minute/);
+  await v.ok('room:watch', { seat: 2 });
+  await ps[2].until((x) => x.state.requests.some((q) => q.name === 'Vera'));
+  await ps[2].ok('room:answer', { spectator: v.session.id, allow: true });
+  await v.until((x) => x.state.watching === 2 && x.got('tell', (m) => /let you follow/.test(m.text)));
+  assert.deepEqual(v.state.game.hand.map((c) => c.id), ps[2].state.game.hand.map((c) => c.id));
+  assert.deepEqual(ps[2].state.requests, []);
+  // Back to anyone: the waiting request is answered yes on its own.
+  await ps[1].ok('room:follow', { mode: 'ask' });
+  await w.ok('room:watch', { seat: 1 });
+  await ps[1].until((x) => x.state.requests.length === 1);
+  await ps[1].ok('room:follow', { mode: 'open' });
+  await w.until((x) => x.state.watching === 1);
+  await ps[3].denied('room:answer', { spectator: 'nobody', allow: true }, /gone/);
+});
+
 test('out-of-turn, foreign, duplicate and malformed plays are refused', async (t) => {
   const { begin } = await club(t);
   const { ps } = await begin();

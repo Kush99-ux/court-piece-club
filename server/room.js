@@ -12,6 +12,7 @@ import { SUIT_NAMES } from './cards.js'; // ADDED
 import { DEFAULT_SETTINGS, mergeSettings } from './settings.js';
 
 const BOT_NAMES = ['Ustad Bot', 'Begum Bot', 'Nawab Bot', 'Rani Bot', 'Munshi Bot', 'Sahib Bot', 'Chacha Bot'];
+const DECLINE_WAIT_MS = 60_000; // ADDED: after a player says no, that spectator waits this long before asking again
 const CALL_SPECTATORS = 4; // ADDED: every person in a call connects to every other, so more would strain phones
 const deny = (m) => { throw new GameError(m); };
 
@@ -27,6 +28,13 @@ export class Room {
     // ADDED: spectator id -> the seat whose cards they follow. Kept when they leave, so leaving and coming back
     // cannot be used to switch in the middle of a round. Cleared in the lobby.
     this.watching = new Map();
+    // ADDED: who may follow whom. A player's own choice (person.follow): 'open' (anyone), 'ask' (they approve each
+    // spectator) or 'hidden' (nobody). requests: spectator id -> { seat, player } they asked; allowed: player id ->
+    // spectators they said yes to (kept for the room, until they hide their cards); declined: "spectator>player" ->
+    // when, so a refused spectator cannot keep asking.
+    this.requests = new Map();
+    this.allowed = new Map();
+    this.declined = new Map();
     this.match = null;
     this.votes = new Set();
     this.kicked = new Set();
@@ -64,7 +72,7 @@ export class Room {
       const asSpectator = spectate || this.inGame || free < 0;
       if (asSpectator && !this.settings.spectators) deny(this.inGame ? 'This game has already started' : 'This room is full');
       if (asSpectator && this.spectatorCount() >= 20) deny('This room has too many spectators');
-      person = { id, name: this.uniqueName(name), bot: false, ready: false };
+      person = { id, name: this.uniqueName(name), bot: false, ready: false, follow: 'open' }; // CHANGED: + follow
       this.people.set(id, person);
       if (!asSpectator) this.seats[free] = id;
     }
@@ -113,6 +121,7 @@ export class Room {
     this.people.delete(id);
     this.votes.delete(id);
     this.call.delete(id);
+    this.requests.delete(id); // ADDED (requests to them go when their seat changes hands, see pruneFollowing)
     if (seat !== null) this.seats[seat] = this.inGame ? this.makeBot().id : null;
     this.notice(`${p.name} left${seat !== null && this.inGame ? '; a bot took the seat' : ''}`, 'warn');
     if (id === this.hostId) { this.hostId = null; this.passHost(); }
@@ -155,6 +164,7 @@ export class Room {
     if (from !== null) this.seats[from] = null;
     this.seats[seat] = id;
     this.watching.delete(id); // ADDED: players see their own cards
+    this.requests.delete(id); // ADDED
     this.people.get(id).ready = false;
     this.sync();
   }
@@ -177,8 +187,88 @@ export class Room {
     if (!this.settings.spectatorCards) deny('The host has turned off following a player’s cards');
     if (!this.inGame) deny('You can choose a player once the game starts');
     if (this.watching.has(id) && this.roundActive) deny('You can switch players when this round ends');
+    // ADDED: the player's own choice decides
+    const player = this.people.get(this.seats[seat]);
+    if (!player.bot && player.follow === 'hidden') deny(`${player.name} keeps their cards private`);
+    if (!this.mayFollow(id, seat)) {
+      if (this.requests.get(id)?.player === player.id) return { asked: true };
+      if (this.now() - (this.declined.get(`${id}>${player.id}`) ?? -Infinity) < DECLINE_WAIT_MS) deny(`${player.name} said no. You can ask again in a minute`);
+      this.requests.set(id, { seat, player: player.id });
+      this.sync();
+      return { asked: true };
+    }
+    this.requests.delete(id);
     this.watching.set(id, seat);
     this.sync();
+    return {};
+  }
+
+  /** ADDED: whether this spectator may see the cards of whoever sits in `seat` right now. */
+  mayFollow(spectator, seat) {
+    const player = this.people.get(this.seats[seat]);
+    if (!player) return false;
+    if (player.bot || player.follow === 'open') return true;
+    return player.follow === 'ask' && !!this.allowed.get(player.id)?.has(spectator);
+  }
+
+  /** ADDED: a player chooses who may follow their cards: 'open', 'ask' or 'hidden'. Takes effect at once. */
+  setFollow(id, mode) {
+    const p = this.people.get(id);
+    if (p.follow === mode) return;
+    const seat = this.seatOf(id);
+    if (mode === 'ask' && seat !== null) { // spectators already following stay, as if they had asked
+      const yes = this.allowed.get(id) ?? new Set();
+      for (const [spec, s] of this.watching) if (s === seat) yes.add(spec);
+      this.allowed.set(id, yes);
+    }
+    if (mode === 'hidden') this.allowed.delete(id);
+    p.follow = mode;
+    // Waiting requests: answered yes by 'open', no by 'hidden' (pruneFollowing tells them).
+    if (mode === 'open') for (const [spec, r] of this.requests) if (r.player === id) this.answer(id, spec, true, true);
+    this.sync();
+  }
+
+  /** ADDED: a player answers a spectator who asked to follow their cards. */
+  answer(id, spectator, allow, quiet = false) {
+    const r = this.requests.get(spectator);
+    const seat = this.seatOf(id);
+    if (!r || r.player !== id || seat === null) deny('That request has gone');
+    this.requests.delete(spectator);
+    const name = this.people.get(id).name;
+    if (!allow) {
+      this.declined.set(`${spectator}>${id}`, this.now());
+      this.tell(spectator, `${name} would rather keep their cards private`, 'warn');
+    } else {
+      if (!this.allowed.has(id)) this.allowed.set(id, new Set());
+      this.allowed.get(id).add(spectator);
+      if (!this.watching.has(spectator) || !this.roundActive) {
+        this.watching.set(spectator, seat);
+        this.tell(spectator, `${name} let you follow their cards`);
+      } else this.tell(spectator, `${name} said yes. You can follow them when this round ends`);
+    }
+    if (!quiet) this.sync();
+  }
+
+  /** ADDED: before every update, nobody keeps following, or asking, someone who has not agreed to it. */
+  pruneFollowing() {
+    for (const [spec, seat] of this.watching) {
+      if (this.mayFollow(spec, seat)) continue;
+      this.watching.delete(spec);
+      const p = this.people.get(this.seats[seat]);
+      this.tell(spec, p && !p.bot && p.follow === 'hidden' ? `${p.name} has hidden their cards` : 'You are no longer following that seat. Choose another player');
+    }
+    for (const [spec, r] of this.requests) {
+      const p = this.people.get(r.player);
+      if (this.seats[r.seat] === r.player && p.follow === 'ask') continue;
+      this.requests.delete(spec);
+      if (p && this.seats[r.seat] === r.player && p.follow === 'hidden') this.tell(spec, `${p.name} keeps their cards private`, 'warn');
+    }
+  }
+
+  /** ADDED: a message for one person only, shown as a toast. */
+  tell(id, text, kind = 'info') {
+    const p = this.people.get(id);
+    if (p?.socketId) this.emit(p.socketId, 'tell', { text, kind });
   }
 
   // ADDED: both members of a team may rename it, in the lobby or during a game.
@@ -245,7 +335,7 @@ export class Room {
     if (!next) deny('That setting is not valid');
     this.settings = next;
     if (!next.calls) this.call.clear();
-    if (!next.spectatorCards) this.watching.clear(); // ADDED
+    if (!next.spectatorCards) { this.watching.clear(); this.requests.clear(); } // ADDED
     if (next.music === 'off') this.music.clear();
     this.unreadyAll();
     this.sync();
@@ -278,6 +368,7 @@ export class Room {
     this.match = null;
     this.votes.clear();
     this.watching.clear(); // ADDED: spectators choose again in the next game
+    this.requests.clear(); // ADDED
     this.unreadyAll();
     for (const p of this.people.values()) if (p.bot && this.seatOf(p.id) === null) this.people.delete(p.id);
     this.sync();
@@ -386,8 +477,14 @@ export class Room {
     else if (this.seatOf(id) === null) deny('Only seated players can control the music');
   }
 
+  // ADDED: adding songs (and removing your own) is open to spectators too when every player controls the music.
+  requireAdder(id) {
+    if (this.settings.music === 'off') deny('The host turned music off for this room');
+    if (this.settings.music === 'host') this.requireHost(id);
+  }
+
   addSong(id, videoId, title) {
-    this.requireDj(id);
+    this.requireAdder(id); // CHANGED: requireDj -> requireAdder
     const { name } = this.people.get(id);
     this.music.add({ videoId, title, by: id, byName: name });
     this.notice(`${name} added ${title}`);
@@ -397,7 +494,7 @@ export class Room {
 
   /** action: pause, play, remove, or autoplay on/off. key: the song it is about. */
   controlMusic(id, action, key) {
-    this.requireDj(id);
+    if (action === 'remove') this.requireAdder(id); else this.requireDj(id); // CHANGED: anyone who can add can remove their own
     if (action === 'auto-on' || action === 'auto-off') this.music.auto = action === 'auto-on';
     else if (action === 'remove') this.music.remove(key, id, id === this.hostId);
     else if (action === 'pause' || action === 'play') this.music.setPlaying(key, action === 'play');
@@ -506,15 +603,18 @@ export class Room {
   stateFor(id) {
     const person = (pid) => {
       const p = this.people.get(pid);
-      return p && { id: p.id, name: p.name, bot: p.bot, ready: p.ready, online: this.online(pid), host: pid === this.hostId };
+      return p && { id: p.id, name: p.name, bot: p.bot, ready: p.ready, online: this.online(pid), host: pid === this.hostId, follow: p.bot ? 'open' : p.follow }; // CHANGED: + follow
     };
     const seat = this.seatOf(id);
     const watching = seat === null ? this.watching.get(id) ?? null : null; // ADDED
     return {
       code: this.code, you: id, seat, hostId: this.hostId, settings: this.settings,
       watching, watchLocked: watching !== null && this.roundActive, // ADDED
+      // ADDED: spectators waiting for this player's answer
+      requests: seat === null ? [] : [...this.requests].filter(([, r]) => r.player === id).map(([spec]) => ({ id: spec, name: this.people.get(spec)?.name ?? 'Someone' })),
       seats: this.seats.map((s) => person(s) ?? null),
-      spectators: [...this.people.keys()].filter((p) => this.seatOf(p) === null).map(person),
+      // CHANGED: + whom each spectator follows or is asking, which everyone can see
+      spectators: [...this.people.keys()].filter((p) => this.seatOf(p) === null).map((p) => ({ ...person(p), watching: this.watching.get(p) ?? null, asking: this.requests.get(p)?.seat ?? null })),
       teams: [0, 1].map((t) => this.teamName(t)), // ADDED
       game: this.match && this.gameView(seat, watching), // CHANGED: spectators following a player see their cards
       call: Object.fromEntries(this.call),
@@ -536,6 +636,7 @@ export class Room {
   }
 
   sync() {
+    this.pruneFollowing(); // ADDED
     // ADDED: in the lobby, a team nobody is left in goes back to its plain name.
     if (!this.inGame) for (const t of [0, 1]) if (![t, t + 2].some((s) => this.seats[s] && !this.people.get(this.seats[s]).bot)) this.teamNames[t] = '';
     this.schedule();

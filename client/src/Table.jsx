@@ -7,7 +7,7 @@ import { Icon, IconButton, Modal, PrefButtons, Segmented, TeamNameForm, toggleFu
 import { CallBar, CallWatchers, Face } from './CallUi.jsx';
 import { ChatPanel, HistoryPanel, roundLabel, StatsPanel } from './Panels.jsx';
 import { MusicPanel } from './Music.jsx';
-import { MODES, Rules } from './rules.jsx';
+import { FOLLOW_OPTIONS, MODES, Rules } from './rules.jsx'; // CHANGED: + FOLLOW_OPTIONS
 import { setPref, usePrefs } from './store.js';
 import { playDeal, playSound } from './sound.js'; // CHANGED: + playDeal
 
@@ -148,7 +148,7 @@ function Player({ club, person, place, seat, game: g, seconds, reactions, count,
   );
 }
 
-function Hand({ state, send, deal }) { // CHANGED: + deal
+function Hand({ state, send, deal, toast }) { // CHANGED: + deal, toast
   const { confirm } = usePrefs();
   const g = state.game;
   const viewOnly = state.seat === null; // ADDED: a spectator following a player sees the cards but cannot touch them
@@ -180,7 +180,7 @@ function Hand({ state, send, deal }) { // CHANGED: + deal
   return (
     <div className="hand-zone">
       <div className="hand-action">
-        {viewOnly && <WatchPicker state={state} send={send} />/* ADDED: whose cards these are, and switching between rounds */}
+        {viewOnly && <WatchPicker state={state} send={send} toast={toast} />/* ADDED: whose cards these are, and switching between rounds */}
         {chosen && playable(chosen) && <button className="primary" onClick={() => commit(chosen.id)}>{hiding ? `Hide ${cardName(chosen)} as trump` : `Play ${cardName(chosen)}`}</button>}
         {g.canReveal && !deal.dealing && <button onClick={() => send('game:reveal')}>{g.caller === state.seat ? 'Show the trump' : 'Ask to see trump'}</button>}
       </div>
@@ -216,18 +216,51 @@ function Hand({ state, send, deal }) { // CHANGED: + deal
  * ADDED: a spectator chooses a player to follow and then sees that player's cards. While a round is being played the
  * choice is locked (just a note saying whose cards these are); between rounds it can change.
  */
-function WatchPicker({ state, send, label }) {
+function WatchPicker({ state, send, label, toast }) { // CHANGED: + toast; players' own choices (anyone, ask first, nobody)
   const { seats, watching, watchLocked } = state;
+  const asking = state.spectators.find((p) => p.id === state.you)?.asking ?? null; // ADDED
   if (watchLocked) return <p className="watch-note">Following {seats[watching].name}<span>’s cards · you can switch when this round ends</span></p>;
+  // ADDED: a player who asks first gets a request; the answer arrives as a message
+  const pick = async (i) => {
+    if (watching === i || asking === i) return;
+    const reply = await send('room:watch', { seat: i });
+    if (reply.ok && reply.asked) toast(`Asked ${seats[i].name}. Waiting for their answer`);
+  };
   return (
     <div className="watch-pick" role="group" aria-label="Whose cards to follow">
       <span>{label ?? (watching === null ? 'Choose a player to follow and see their cards. You can switch between rounds.' : 'Follow:')}</span>
       <div className="row">
-        {seats.map((p, i) => (
-          <button key={i} type="button" className={watching === i ? 'primary' : ''} aria-pressed={watching === i}
-            onClick={() => { if (watching !== i) send('room:watch', { seat: i }); }}>{p.name}</button>
-        ))}
+        {seats.map((p, i) => {
+          const note = p.follow === 'hidden' ? 'private' : p.follow === 'ask' ? (asking === i ? 'asking…' : 'asks first') : ''; // ADDED
+          return (
+            <button key={i} type="button" className={watching === i ? 'primary' : ''} aria-pressed={watching === i} disabled={p.follow === 'hidden'}
+              title={p.follow === 'hidden' ? `${p.name} keeps their cards private` : p.follow === 'ask' ? `${p.name} is asked first` : undefined}
+              onClick={() => pick(i)}>{p.name}{note && <small className="follow-tag">{note}</small>}</button>
+          );
+        })}
       </div>
+      {asking !== null && <span className="fine" role="status">Waiting for {seats[asking].name} to agree…</span>/* ADDED */}
+    </div>
+  );
+}
+
+/** ADDED: spectators asking to follow your cards, each answered with Allow or Decline. */
+function FollowRequests({ state, send }) {
+  const count = state.requests.length;
+  const before = useRef(count);
+  useEffect(() => { if (count > before.current) playSound('chat'); before.current = count; }, [count]);
+  if (!count) return null;
+  return (
+    <div className="follow-asks" role="region" aria-label="Spectators asking to follow your cards">
+      {state.requests.map((r) => (
+        <div key={r.id} className="follow-ask" role="alert">
+          <p><b>{r.name}</b> wants to follow your cards</p>
+          <div className="row">
+            <button type="button" className="primary" onClick={() => send('room:answer', { spectator: r.id, allow: true })}>Allow</button>
+            <button type="button" onClick={() => send('room:answer', { spectator: r.id, allow: false })}>Decline</button>
+          </div>
+        </div>
+      ))}
     </div>
   );
 }
@@ -265,7 +298,7 @@ function Result({ club, close }) {
           {state.hostId === state.you && <button onClick={() => send('room:lobby')}>Back to lobby</button>}
           <button onClick={close}>View table</button>
         </div>
-        {seat === null && state.settings.spectatorCards && <WatchPicker state={state} send={send} label={g.over ? 'Next match, follow:' : 'Next round, follow:'} />/* ADDED */}
+        {seat === null && state.settings.spectatorCards && <WatchPicker state={state} send={send} toast={club.toast} label={g.over ? 'Next match, follow:' : 'Next round, follow:'} />/* ADDED */}
         {missing.length > 0 && <p className="fine" role="status">Waiting for {missing.join(', ')}</p>}
       </div>
     </div>
@@ -369,7 +402,8 @@ export default function Table({ club }) {
       </header>
 
       <div className="felt-wrap">
-        <CallWatchers club={club} />{/* ADDED: spectators in the call, outside the table */}
+        <CallWatchers club={club} />{/* CHANGED: every spectator, and whose cards they follow, outside the table */}
+        {seat !== null && <FollowRequests state={state} send={send} />/* ADDED */}
         {/* CHANGED: the felt sits inside a padded leather rail and a walnut rim */}
         <div className="rim"><div className="rail">
         <div className="felt">
@@ -425,8 +459,8 @@ export default function Table({ club }) {
         </div>
         </div></div>{/* CHANGED: closes .rail and .rim */}
         {/* CHANGED: a spectator who follows a player sees that player's cards (view only); otherwise they can choose one */}
-        {seat !== null || state.watching !== null ? <Hand state={state} send={send} deal={deal} />
-          : state.settings.spectatorCards ? <div className="spectating"><WatchPicker state={state} send={send} /></div>
+        {seat !== null || state.watching !== null ? <Hand state={state} send={send} deal={deal} toast={toast} />
+          : state.settings.spectatorCards ? <div className="spectating"><WatchPicker state={state} send={send} toast={toast} /></div>
           : <p className="spectating">You are watching. Players’ cards stay private.</p>}
         {g.phase === 'done' && (resultHidden
           ? <button className="primary show-result" onClick={() => setResultHidden(false)}>Show result</button>
@@ -461,6 +495,8 @@ export default function Table({ club }) {
           {/* ADDED: members can name their team during the game too */}
           {seat !== null && <div className="setting-line"><b>Your team’s name</b><TeamNameForm key={teams[seat % 2]} name={teams[seat % 2]} plain={`Team ${(seat % 2) + 1}`} onSave={async (name) => { const reply = await send('room:team', { name }); if (reply.ok) toast('Team name saved'); return reply; }} /></div>}
           {/* ADDED: personal table felt colour, saved with the other preferences */}
+          {/* ADDED */}
+          {seat !== null && settings.spectators && settings.spectatorCards && <div className="setting-line"><b>Who can follow your cards</b><Segmented label="Who can follow your cards" value={seats[seat].follow} options={FOLLOW_OPTIONS} onChange={(v) => { setPref('follow', v); send('room:follow', { mode: v }); }} /></div>}
           <div className="setting-line"><b id="felt-label">Table felt</b><Segmented label="Table felt" value={prefs.felt} options={[['green', 'Green'], ['blue', 'Blue'], ['burgundy', 'Burgundy']]} onChange={(v) => setPref('felt', v)} /></div>
           <div className="row"><PrefButtons /><IconButton icon="full" label="Full screen" onClick={() => toggleFullscreen() === null && toast('This browser does not support full screen')} /></div>
           <div className="row"><button onClick={() => setModal('rules')}>Rules</button><button className="danger" onClick={() => setModal('leave')}>Leave table</button></div>

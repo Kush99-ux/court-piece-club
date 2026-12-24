@@ -1,6 +1,7 @@
 import { useState } from 'react';
+import { setPref } from './store.js'; // ADDED
 import { copyText, Icon, IconButton, Logo, Modal, PrefButtons, Segmented, TeamNameForm } from './ui.jsx';
-import { MODES, Rules, SETTINGS } from './rules.jsx';
+import { FOLLOW_OPTIONS, MODES, Rules, SETTINGS } from './rules.jsx'; // CHANGED: + FOLLOW_OPTIONS
 import { CallBar, Face } from './CallUi.jsx';
 import { ChatPanel } from './Panels.jsx';
 import { MusicPanel } from './Music.jsx';
@@ -112,6 +113,13 @@ export default function Lobby({ club }) {
               </button>
             ))}
           </div>
+          {/* ADDED: each player's own choice, not the host's */}
+          {me && settings.spectators && settings.spectatorCards && (
+            <div className="setting">
+              <div><b>Who can follow your cards</b><p>Spectators can follow one player and see their cards. This is your choice, remembered on this device.</p></div>
+              <Segmented label="Who can follow your cards" value={me.follow} options={FOLLOW_OPTIONS} onChange={(v) => { setPref('follow', v); send('room:follow', { mode: v }); }} />
+            </div>
+          )}
           <details>
             <summary><Icon name="gear" /> House rules and timer</summary>
             {SETTINGS.filter((s) => !s.when || s.when(settings)).map((s) => (
